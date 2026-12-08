@@ -1,0 +1,28 @@
+name: ai-devops-local
+services:
+  database:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: devops
+      POSTGRES_DB: devops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup-local.sh first}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - database-data:/var/lib/postgresql/data
+      - ../.local/certs:/certs:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        cp /certs/server.key /tmp/server.key
+        chown postgres:postgres /tmp/server.key
+        chmod 600 /tmp/server.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/tmp/server.key
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devops -d devops"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  database-data:

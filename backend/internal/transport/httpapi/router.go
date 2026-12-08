@@ -1,0 +1,310 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
+	"github.com/cmzhublog/ai-devops/backend/internal/identity"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/apperror"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+const cookieName = "__Host-ai_devops"
+
+type sessionKey struct{}
+
+type Handler struct {
+	identity      *identity.Service
+	authorization *authorization.Service
+	log           *slog.Logger
+	origins       map[string]bool
+	loginSlots    chan struct{}
+}
+
+func NewRouter(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger) *gin.Engine {
+	return newRouter(&Handler{identity: service, authorization: auth, log: log, origins: originSet(origins)})
+}
+
+func newRouter(h *Handler) *gin.Engine {
+	h.loginSlots = make(chan struct{}, 8)
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		panic("invalid proxy configuration")
+	}
+	r.Use(h.security)
+	r.NoRoute(func(c *gin.Context) {
+		c.JSON(404, gin.H{"code": "NOT_FOUND", "message": "接口不存在", "request_id": c.GetString("request_id")})
+	})
+	r.GET("/api/v1/health", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
+	r.POST("/api/v1/auth/login", h.login)
+	secured := r.Group("/api/v1", h.authenticate)
+	secured.GET("/me", h.me)
+	secured.GET("/me/capabilities", h.capabilities)
+	secured.POST("/auth/logout", h.logout)
+	secured.GET("/departments", h.departments)
+	secured.POST("/departments", h.createDepartment)
+	secured.GET("/users", h.users)
+	secured.POST("/users", h.createUser)
+	secured.GET("/roles", h.roles)
+	return r
+}
+
+func (h *Handler) security(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	id := uuid.NewString()
+	c.Set("request_id", id)
+	c.Header("X-Request-ID", id)
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	defer func() {
+		if recover() != nil {
+			h.log.Error("request panic", "request_id", id)
+			c.AbortWithStatusJSON(500, gin.H{"code": "INTERNAL_ERROR", "message": "服务暂时不可用", "request_id": id})
+		}
+	}()
+	// TLS is terminated by this listener. Spoofed forwarding headers cannot opt out.
+	if c.Request.TLS == nil {
+		h.fail(c, apperror.ErrForbidden)
+		return
+	}
+	origin := c.GetHeader("Origin")
+	if origin != "" && !h.origins[origin] {
+		h.fail(c, apperror.ErrForbidden)
+		return
+	}
+	if h.origins[origin] {
+		c.Header("Access-Control-Allow-Origin", origin)
+		c.Header("Access-Control-Allow-Credentials", "true")
+		c.Header("Vary", "Origin")
+	}
+	if c.Request.Method == http.MethodOptions {
+		if !h.origins[origin] {
+			h.fail(c, apperror.ErrForbidden)
+			return
+		}
+		c.Header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With")
+		c.AbortWithStatus(204)
+		return
+	}
+	if c.Request.Method == http.MethodPost {
+		if !h.origins[origin] || c.GetHeader("X-Requested-With") != "ai-devops" {
+			h.fail(c, apperror.ErrForbidden)
+			return
+		}
+		media, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+		if err != nil || media != "application/json" {
+			h.fail(c, apperror.ErrInvalid)
+			return
+		}
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	c.Next()
+	h.log.Info("http request", "request_id", id, "method", c.Request.Method, "route", c.FullPath(), "status", c.Writer.Status())
+}
+
+func (h *Handler) authenticate(c *gin.Context) {
+	token, err := c.Cookie(cookieName)
+	if err != nil {
+		h.fail(c, apperror.ErrUnauthorized)
+		return
+	}
+	session, err := h.identity.Authenticate(c.Request.Context(), token)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	if err := h.identity.CheckRequestLimit(c.Request.Context(), session.User.ID); err != nil {
+		h.fail(c, err)
+		return
+	}
+	if c.Request.Method == http.MethodPost && subtle.ConstantTimeCompare([]byte(c.GetHeader("X-CSRF-Token")), []byte(session.CSRFToken)) != 1 {
+		h.fail(c, apperror.ErrForbidden)
+		return
+	}
+	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), sessionKey{}, session))
+	c.Next()
+}
+
+func (h *Handler) login(c *gin.Context) {
+	select {
+	case h.loginSlots <- struct{}{}:
+		defer func() { <-h.loginSlots }()
+	default:
+		h.fail(c, apperror.ErrRateLimited)
+		return
+	}
+	var input identity.LoginInput
+	if !h.decode(c, &input) {
+		return
+	}
+	ip, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil {
+		ip = c.Request.RemoteAddr
+	}
+	token, session, err := h.identity.Login(c.Request.Context(), input, ip, c.GetString("request_id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	http.SetCookie(c.Writer, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: int(identity.SessionLifetime.Seconds()), Expires: time.Now().Add(identity.SessionLifetime)})
+	c.JSON(200, gin.H{"user": session.User, "csrf_token": session.CSRFToken})
+}
+func (h *Handler) logout(c *gin.Context) {
+	token, err := c.Cookie(cookieName)
+	if err != nil {
+		h.fail(c, apperror.ErrUnauthorized)
+		return
+	}
+	if err := h.identity.Logout(c.Request.Context(), token, c.GetString("request_id")); err != nil {
+		h.fail(c, err)
+		return
+	}
+	http.SetCookie(c.Writer, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	c.Status(204)
+}
+func (h *Handler) me(c *gin.Context) {
+	session := currentSession(c)
+	c.JSON(200, gin.H{"user": session.User, "csrf_token": session.CSRFToken})
+}
+func (h *Handler) capabilities(c *gin.Context) {
+	items, err := h.authorization.Capabilities(c.Request.Context(), currentSession(c).User.ID)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": items})
+}
+func (h *Handler) departments(c *gin.Context) {
+	items, err := h.identity.Departments(c.Request.Context(), currentSession(c).User.ID)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": items, "total": len(items)})
+}
+func (h *Handler) users(c *gin.Context) {
+	page, err := strconv.ParseInt(c.DefaultQuery("page", "1"), 10, 32)
+	if err != nil || page < 1 || page > 100000 {
+		h.fail(c, apperror.ErrInvalid)
+		return
+	}
+	pageSize, err := strconv.ParseInt(c.DefaultQuery("page_size", "20"), 10, 32)
+	if err != nil || pageSize < 1 || pageSize > 100 {
+		h.fail(c, apperror.ErrInvalid)
+		return
+	}
+	items, total, err := h.identity.Users(c.Request.Context(), currentSession(c).User.ID, int32(page), int32(pageSize))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": items, "total": total, "page": page, "page_size": pageSize})
+}
+func (h *Handler) roles(c *gin.Context) {
+	items, err := h.identity.Roles(c.Request.Context(), currentSession(c).User.ID)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": items})
+}
+func (h *Handler) createDepartment(c *gin.Context) {
+	var input identity.CreateDepartmentInput
+	if !h.decode(c, &input) {
+		return
+	}
+	item, err := h.identity.CreateDepartment(c.Request.Context(), currentSession(c).User.ID, c.GetString("request_id"), input)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(201, item)
+}
+func (h *Handler) createUser(c *gin.Context) {
+	var input identity.CreateUserInput
+	if !h.decode(c, &input) {
+		return
+	}
+	item, err := h.identity.CreateUser(c.Request.Context(), currentSession(c).User.ID, c.GetString("request_id"), input)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(201, item)
+}
+func (h *Handler) decode(c *gin.Context, value any) bool {
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(value); err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			h.fail(c, apperror.ErrTooLarge)
+		} else {
+			h.fail(c, apperror.ErrInvalid)
+		}
+		return false
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			h.fail(c, apperror.ErrTooLarge)
+		} else {
+			h.fail(c, apperror.ErrInvalid)
+		}
+		return false
+	}
+	return true
+}
+func (h *Handler) fail(c *gin.Context, err error) {
+	status, code, message := 500, "INTERNAL_ERROR", "服务暂时不可用"
+	switch {
+	case errors.Is(err, apperror.ErrTooLarge):
+		status, code, message = 413, "PAYLOAD_TOO_LARGE", "请求内容超过允许大小"
+	case errors.Is(err, apperror.ErrUnauthorized):
+		status, code, message = 401, "UNAUTHORIZED", "请检查账号密码或重新登录"
+	case errors.Is(err, apperror.ErrForbidden):
+		status, code, message = 403, "FORBIDDEN", "当前操作未获授权"
+	case errors.Is(err, apperror.ErrInvalid):
+		status, code, message = 400, "INVALID_INPUT", "请检查输入字段与格式"
+	case errors.Is(err, apperror.ErrConflict):
+		status, code, message = 409, "CONFLICT", "记录已存在或状态已改变"
+	case errors.Is(err, apperror.ErrRateLimited):
+		status, code, message = 429, "RATE_LIMITED", "请求过于频繁，请稍后重试"
+		c.Header("Retry-After", "60")
+	}
+	if status == 500 {
+		h.log.Error("request failed", "request_id", c.GetString("request_id"))
+	}
+	c.AbortWithStatusJSON(status, gin.H{"code": code, "message": message, "request_id": c.GetString("request_id")})
+}
+func currentSession(c *gin.Context) identity.Session {
+	session, ok := c.Request.Context().Value(sessionKey{}).(identity.Session)
+	if !ok {
+		panic("authenticated session missing")
+	}
+	return session
+}
+func originSet(origins []string) map[string]bool {
+	result := make(map[string]bool, len(origins))
+	for _, origin := range origins {
+		result[origin] = true
+	}
+	return result
+}

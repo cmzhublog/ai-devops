@@ -1,0 +1,47 @@
+{
+  "recorded_date": "2026-12-08",
+  "skills": [
+    {
+      "name": "golang-code-style",
+      "repository": "samber/cc-skills-golang",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "path": "skills/golang-code-style",
+      "entry_sha256": "1c53d6b8405fc2992b92524d4782c826845916d64f90a5af483b9401865b9a76"
+    },
+    {
+      "name": "golang-structs-interfaces",
+      "repository": "samber/cc-skills-golang",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "path": "skills/golang-structs-interfaces",
+      "entry_sha256": "0bc93e1e86c3cf24571205b6fdd773a23df1b34366e7f639a9530d6984117601"
+    },
+    {
+      "name": "golang-error-handling",
+      "repository": "samber/cc-skills-golang",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "path": "skills/golang-error-handling",
+      "entry_sha256": "536c25e624c3cf3def98962d9f89db07b258cde6c9e7fd17009a9eb204ba631f"
+    },
+    {
+      "name": "golang-context",
+      "repository": "samber/cc-skills-golang",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "path": "skills/golang-context",
+      "entry_sha256": "257a3e5a07d686ef617a59bc55e5b320665381e50dbc696d0aacc43aee687da2"
+    },
+    {
+      "name": "vue-best-practices",
+      "repository": "vuejs-ai/skills",
+      "revision": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "path": "skills/vue-best-practices",
+      "entry_sha256": "3a601da4b2cc46b1712fcedb1ce434f0c263e29c2a8193ccf84dcbd0b7c03378"
+    },
+    {
+      "name": "security-best-practices",
+      "repository": "openai/skills",
+      "revision": "49f948faa9258a0c61caceaf225e179651397431",
+      "path": "skills/.curated/security-best-practices",
+      "entry_sha256": "7b3dae1ffc5434d890f3c65c8f552af52d0307fab3b35dec13013c9ca3844c4f"
+    }
+  ]
+}

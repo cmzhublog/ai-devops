@@ -1,16 +1,18 @@
 # 运维管理系统 V1 架构设计
 
-版本：V1 初稿  
-日期：2026 年 12 月 8 日  
+版本：V1.2 Go 前后端分离与接口安全方案
+
+日期：2026 年 12 月 8 日
+
 适用对象：产品负责人、后端开发、前端开发、运维和测试人员
 
 ## 1 目标与设计结论
 
 系统围绕三个核心能力建设：按部门和项目授权，统一管理不同类型资产，将开发申请经过审批、运维处理和开发验收形成可追踪的交付过程。
 
-V1 建议采用 **模块化单体、RBAC 加数据范围、元数据驱动 CMDB、Flowable 流程引擎**。资产新增类型以配置完成，涉及云 API、采集和专用操作时通过插件扩展。业务模块拥有各自的数据和接口，后续可按实际负载拆分服务。
+V1 建议采用 **前后端分离、Go 模块化单体、RBAC 加数据范围、元数据驱动 CMDB、受限审批状态机**。资产新增类型以配置完成，涉及云 API、采集和专用操作时通过插件扩展。业务模块拥有各自的数据和接口，后续可按实际负载拆分服务。
 
-本文中的技术选型、数据表和流程规则属于本项目设计建议；开源项目的已核实能力在第 3 节单独引用。当前仓库没有业务实现，本文不代表功能已经交付。
+本文中的技术选型、数据表和流程规则属于本项目设计建议；开源项目的已核实能力在第 3 节单独引用。架构描述的是完整 V1 目标，当前首批实现及剩余差距见 [实现状态](implementation-status.md)。
 
 ### 1.1 规划假设
 
@@ -18,7 +20,8 @@ V1 建议采用 **模块化单体、RBAC 加数据范围、元数据驱动 CMDB�
 - 以阿里云 ECS、RDS 和 IP 地址作为首批资产，同时支持手动登记服务器和通用自定义资产。
 - 开发、运维、部门领导、平台管理员和审计员使用同一平台，按授权查看不同内容。
 - “交付给开发”默认指开发验收资源或成果并确认使用责任；资源技术维护责任可继续属于运维，最终归属由业务规则决定。
-- 团队暂未指定技术栈，因此优先采用适合嵌入成熟审批引擎的 Java 方案。开发前如改选 Python 或 Go，需要重新评估流程引擎的部署和事务边界。
+- 后端确定采用 Go；前端采用 Vue 3 和 TypeScript，前后端分别维护依赖、构建产物与部署流水线，通过 HTTP JSON API 交互。
+- V1 审批采用 Go 实现的持久化状态机，只支持本文定义的节点和转换规则；完整 BPMN 引擎不纳入首期依赖。
 
 ### 1.2 版本边界
 
@@ -59,8 +62,8 @@ flowchart LR
 | [JumpServer](https://github.com/jumpserver/jumpserver) 与 [资产文档](https://www.jumpserver.com/docs/features/console/assets/) | 特权访问管理；资产按平台、节点和账号组织，涵盖主机及数据库等类型 | 参考资产分类、节点分组和账号独立管理 | 本平台负责资产和流程；终端连接及会话录像后续集成堡垒机，具体社区功能以所选版本为准 |
 | [VE CMDB](https://github.com/veops/cmdb) | 自定义模型、属性、模型关系、自动发现和资源搜索 | 参考模型、字段、实例、关系分层 | 自建适合本项目的数据结构，首期不承担完整自动发现平台范围 |
 | [NetBox](https://github.com/netbox-community/netbox) | 网络基础设施建模、IP 地址管理、自定义字段、插件和 API | 参考 IPAM、网络对象唯一性和关系约束 | IP 需要独立对象和网络空间，不能只是 ECS 的一个字符串字段 |
-| [Apache Casbin](https://github.com/apache/casbin) 与 [Java 实现](https://github.com/apache/casbin-jcasbin) | RBAC、带域的 RBAC、ABAC 和允许拒绝策略 | 引入 jCasbin 实现操作授权，业务数据范围由受控查询层执行 | 不负责登录认证，也不自动为业务 SQL 增加过滤条件 |
-| [Flowable Engine](https://github.com/flowable/flowable-engine) 与 [BPMN 构件文档](https://www.flowable.com/open-source/docs/bpmn/ch07b-BPMN-Constructs/) | 可嵌入 Java 的 BPMN 引擎，支持人工任务、网关、定时器等构件 | 作为审批运行时，外围封装组织选人、业务状态、权限和交付任务 | 开源引擎不等于现成的全部产品界面，流程配置台和业务表单需自行开发 |
+| [Apache Casbin Go 实现](https://github.com/apache/casbin) | RBAC、带域的 RBAC、ABAC 和允许拒绝策略 | 引入 Casbin 实现操作授权，业务数据范围由受控查询层执行 | 不负责登录认证，也不自动为业务 SQL 增加过滤条件 |
+| [Flowable Engine](https://github.com/flowable/flowable-engine) 与 [BPMN 构件文档](https://www.flowable.com/open-source/docs/bpmn/ch07b-BPMN-Constructs/) | 可嵌入 Java 的 BPMN 引擎，支持人工任务、网关、定时器等构件 | 参考人工任务、网关、定时器和流程版本概念；后续完整 BPMN 的候选方案 | 属于 Java 引擎，V1 不引入；未来如启用，应独立部署并由 Go 通过 API 适配 |
 | [Nightingale](https://github.com/ccfos/nightingale) | 多数据源告警、业务组归属、事件处理和通知集成 | 后续告警按项目或业务组关联资产和工单 | V1 不重建监控存储和告警计算引擎 |
 
 这些项目作为设计参考或可集成组件，不直接拼接多个项目的用户体系。引入源码或依赖时记录具体版本、来源和许可证信息；当前阶段不复制这些项目代码。
@@ -72,26 +75,29 @@ flowchart LR
 | 层次 | 建议方案 | 选择原因 |
 | --- | --- | --- |
 | 前端 | Vue 3、TypeScript、Vite、Ant Design Vue | 适合管理台、动态表单、权限树及复杂表格 |
-| 后端 | Java 21、Spring Boot、Spring Security | 统一业务服务与流程引擎的技术体系 |
-| 持久化 | PostgreSQL、JDBC 或 MyBatis、Flyway | 关系约束、结构化查询与动态资产字段结合 |
-| 权限 | jCasbin、统一 AuthorizationService、ScopeCompiler | 分离角色操作授权和业务数据过滤 |
-| 审批 | Flowable BPMN 引擎嵌入后端 | 复用人工任务、并行分支和定时器能力 |
-| 任务 | 持久化作业表、独立 worker、Flowable 异步执行器 | 同步和外部调用在请求之外执行，支持恢复与重试 |
+| 后端 | Go、Gin、标准库 net/http、显式构造函数装配 | Go 模块化单体，HTTP 框架只承担传输层职责 |
+| 持久化 | PostgreSQL、pgx、sqlc、goose | pgx 访问数据库，sqlc 生成固定查询代码，goose 管理版本化迁移 |
+| 权限 | Casbin Go、统一 AuthorizationService、ScopeCompiler | 分离角色操作授权和业务数据过滤 |
+| 审批 | Go 原生受限状态机、持久化实例与任务 | 覆盖确定的审批范围，与业务状态在同库事务提交 |
+| 任务 | PostgreSQL 作业表、独立 Go worker、事务 Outbox | 支持进程重启恢复、多实例领取和幂等重试 |
 | 文件 | S3 兼容对象存储或企业现有文件服务 | 保存附件、导入文件、交付材料，统一受控下载 |
 | 缓存 | Redis，可在需要多实例缓存或限流时引入 | 不作为权限、审批状态或任务结果的唯一存储 |
 | 部署 | 开发采用 Compose，生产按现有平台选择容器或 Kubernetes | 初期控制组件数量，保留水平扩展路径 |
 
-Spring Boot、Flowable 和数据库驱动的具体版本必须在开工兼容性验证后锁定，不直接依赖最新默认分支。验证内容包括 Java 21 启动、流程持久化、事务回滚和 PostgreSQL 兼容性。Flowable 官方仓库说明支持嵌入 Java 应用并与 Spring 集成，但不据此推定任意版本组合都兼容。[来源](https://github.com/flowable/flowable-engine)
+Go 工具链和依赖在开工验证后锁定到 `go.mod`、`go.sum`，使用当时受支持的稳定版本，不把默认分支作为发布依赖。前端独立锁定 Node.js 与包管理器版本及依赖锁文件。
+
+选型依据：[Gin](https://github.com/gin-gonic/gin) 提供 Go HTTP 框架；[pgx](https://github.com/jackc/pgx) 提供 PostgreSQL 驱动与工具；[sqlc](https://github.com/sqlc-dev/sqlc) 从 SQL 生成类型安全代码；[goose](https://github.com/pressly/goose) 管理数据库迁移。动态资产查询和权限过滤使用独立的受控参数化查询构造层，不能假设 sqlc 可直接处理任意动态字段组合。
 
 ### 4.2 组件关系
 
 ```mermaid
 flowchart TB
-    UI[Vue 管理台] --> API[API 与认证入口]
+    UI[独立部署的 Vue 静态站点] --> EDGE[反向代理与 TLS 入口]
+    EDGE --> API[独立部署的 Go HTTP API]
     API --> IAM[组织和权限模块]
     API --> CMDB[资产和模型模块]
     API --> REQ[申请和交付模块]
-    REQ --> WF[流程适配层与 Flowable]
+    REQ --> WF[Go 审批状态机]
     REQ --> IAM
     REQ --> CMDB
     CMDB --> PLUGIN[资产插件注册表]
@@ -108,7 +114,9 @@ flowchart TB
     AUDIT --> DB
 ```
 
-同一个部署中仍通过应用服务调用其他模块，禁止跨模块直接修改表。Flowable 使用独立表前缀，业务申请表属于申请模块。嵌入模式下需要显式配置同一个数据源与事务管理器，才能使本地业务更新和流程推进共同提交。
+前端由 Nginx、CDN 或企业静态站点服务托管，Go API 不负责服务端模板渲染。API 和 worker 使用同一套 Go 模块，分别构建二进制或按子命令启动；worker 不承接浏览器请求。生产入口建议将 `/` 路由到前端、`/api/v1` 路由到后端，以减少跨域配置，前后端仍保持独立部署和回滚。
+
+后端模块通过应用服务和显式接口协作，禁止跨模块直接修改表。流程、申请、审计及 Outbox 的相关本地变更由应用层事务协调器传递同一个 pgx 事务共同提交；事务内不调用云 API、发送通知或等待人工操作。
 
 外部云 API 和通知不参与数据库事务，通过事务 Outbox 记录事件再异步执行，采用至少一次投递及消费幂等。
 
@@ -116,25 +124,66 @@ flowchart TB
 
 ```text
 ai-devops/
-  frontend/                  # Vue 管理台
-  backend/
-    app/                     # 启动和装配
-    modules/
-      identity/              # 用户 部门 用户组
-      authorization/         # 角色 绑定 数据范围
-      projects/              # 项目 服务目录 运维归属
-      cmdb/                  # 模型 实例 关系 属组 IPAM
-      requests/              # 申请 执行 交付 验收
-      workflow/              # 流程定义 路由 选人 引擎适配
-      integrations/          # 云同步 通知 外部系统
-      audit/                 # 访问与操作审计
-    plugin-api/              # 稳定扩展接口
-    plugins/                 # 内置 ECS RDS 等插件
-  deploy/                    # 部署配置示例
-  docs/                      # 架构 API 数据字典和运行手册
+  frontend/                       # 独立 Vue 工程和构建流水线
+    src/
+      api/                        # 基于 OpenAPI 的客户端及错误处理
+      views/                      # 工作台 组织 资产 流程等页面
+      components/                 # 动态表单等共享组件
+    package.json
+  backend/                        # 独立 Go module 和镜像
+    cmd/
+      api/main.go                 # HTTP 服务入口
+      worker/main.go              # 后台作业入口
+    internal/
+      bootstrap/                  # 配置 依赖装配 生命周期
+      identity/                   # 用户 部门 用户组
+      authorization/              # 角色 绑定 数据范围
+      projects/                   # 项目 服务目录 运维归属
+      cmdb/                       # 模型 实例 关系 属组 IPAM
+      requests/                   # 申请 执行 交付 验收
+      workflow/                   # 模板 状态机 选人 定时器
+      integrations/               # 云同步 通知 外部系统
+      audit/                      # 访问与操作审计
+      platform/                   # 数据库 日志 作业等基础设施
+      extension/                  # 资产连接器与类型扩展契约
+      plugins/                    # 内置 ECS RDS 等 Go 包
+    db/migrations/                # goose 迁移文件
+    db/queries/                   # 固定 SQL 与 sqlc 配置
+    go.mod
+    go.sum
+  api/openapi.yaml                # 前后端共享接口契约
+  deploy/                         # 分离的前端 API worker 部署配置
+  docs/                           # 架构 API 数据字典和运行手册
 ```
 
-目录是后续代码组织约定，当前仅建立文档。模块内部按 API、application、domain、infrastructure 分层；通用模块只放确有复用价值的基础能力。
+目录是完整 V1 的组织约定，当前按已实现业务逐步建立，未创建的模块不是可用功能。各业务模块按需要设置 `handler`、`service`、`domain`、`repository`，由调用方定义小接口，通过构造函数注入依赖；`bootstrap` 完成装配。业务层不依赖 Gin Context 或云厂商 SDK 类型，跨模块调用方向形成有向无环依赖。
+
+### 4.4 前后端接口与认证边界
+
+前端独立实现页面、交互、表单和能力展示；后端负责认证、授权、校验、状态推进及数据存储。前端不直连 PostgreSQL、云 API 或密钥服务，不根据浏览器本地状态决定审批结果。
+
+- `api/openapi.yaml` 作为契约，约定字段、枚举、分页、错误码、权限和幂等要求，前端可先用契约 Mock 开发。前后端 CI 检查契约和生成客户端的差异。
+- 成功响应返回约定数据结构；错误响应统一包含 `code`、`message`、`request_id` 和可选字段错误，不泄露数据库错误及堆栈。未认证返回 401，无权限返回 403，状态或版本冲突返回 409。
+- 默认分页返回 `items`、`total`、`page`、`page_size`，限制最大页大小并使用稳定排序；大批量导出采用异步作业。字段不兼容变更发布新的 API 版本，发布顺序保证前端与后端相邻版本兼容。
+- V1 默认服务端会话：浏览器持有 Secure、HttpOnly、适当 SameSite 的不透明会话 Cookie，服务端可撤销。OIDC 回调由后端校验后建立会话，前端只读取 `/me`，不保存云凭证或长期令牌。
+- 使用 Cookie 的变更接口校验 CSRF 令牌与可信 Origin。独立域名部署时，CORS 只允许明确前端来源，按需允许凭据，禁止凭据请求配通配来源；真正跨站 Cookie 需要相应 SameSite 配置及 HTTPS，并评估浏览器限制。
+- 前端路由守卫及按钮权限来自后端能力接口，写入时后端重新判定；前端构建变量全部视为公开信息。
+
+### 4.5 Go 服务运行与事务
+
+所有数据库、SDK 和网络调用显式传递 `context.Context`，设置超时和取消。云 SDK 与 HTTP 客户端封装在集成层，重试只针对可重试错误；非幂等调用结果不确定时转人工核验。
+
+请求处理器依次执行解析、认证、鉴权、应用服务调用和响应映射；事务由应用服务控制，通过统一 `WithinTx` 将事务仓储传给参与模块。禁止在模块内部另开独立事务，导致外层回滚后已推进的审批无法撤销。授权绑定与相关范围变更需要一致性校验，不能只信任缓存。
+
+API 和 worker 均实现优雅退出：停止接收新工作，在限时内完成或取消在途任务并释放连接。云同步采用有界 goroutine 池、按账号限流及租约，不能为每个资产无限创建 goroutine。日志使用结构化字段关联请求、申请、任务和作业，统一脱敏。
+
+### 4.6 持久化后台任务
+
+短暂 goroutine 仅用于单次调用内的并发；同步、通知、超时升级和到期回收必须先持久化任务。worker 可用 `FOR UPDATE SKIP LOCKED` 领取队列记录，该方式适合多个消费者访问队列类表，不能当作通用一致性查询方案。[PostgreSQL 文档](https://www.postgresql.org/docs/current/sql-select.html)
+
+领取事务只更新租约、执行次数与 fencing token 后立即提交，外部调用在事务外执行。完成时按当前 token 条件更新，旧 worker 不能覆盖新租约的结果。进程崩溃后由租约到期恢复，记录下次执行时间、退避次数及失败原因，超过上限进入人工处理队列。外部副作用还需业务幂等，租约本身不保证外部恰好执行一次。
+
+周期调度按任务键与计划时间唯一入库；审批定时器按节点实例、任务版本和到期时间去重，触发时重新确认节点仍然有效。Redis 或单机 cron 不是任务状态的事实来源。
 
 ## 5 用户 部门与权限
 
@@ -190,7 +239,7 @@ ALLOW = user.active
 - 部门调动、用户停用、角色解绑和授权到期均增加权限版本，撤销会话或使缓存失效；缓存故障时不能回退为允许访问。
 - 授权管理人只能在其被委托的角色与数据范围内授权，不能自行扩大权限；超级管理员作为有审计记录的应急身份。
 
-jCasbin 负责策略判定，ScopeCompiler 把白名单条件编译为参数化查询。两者共用绑定定义及语义测试，避免详情允许、列表漏数据或反向越权。
+Casbin Go 负责策略判定，ScopeCompiler 把白名单条件编译为参数化查询。两者共用绑定定义及语义测试，避免详情允许、列表漏数据或反向越权。
 
 ## 6 可扩展资产管理
 
@@ -270,20 +319,21 @@ IP 唯一性按“网络空间 + 规范化地址”约束，允许不同 VPC 使
 
 扩展接口示意：
 
-```java
-interface AssetTypeProvider {
-    AssetTypeDefinition definition();
-    ValidationResult validate(AssetDraft draft, ValidationContext context);
+```go
+// 领域类型由 extension 包定义；供应商 SDK 类型不穿透此边界。
+type AssetTypeProvider interface {
+    Definition() AssetTypeDefinition
+    Validate(ctx context.Context, draft AssetDraft) error
 }
 
-interface CloudAssetConnector {
-    Set<String> supportedTypeCodes();
-    DiscoveryPage discover(SyncContext context, PageCursor cursor);
-    NormalizedAsset normalize(ExternalResource resource);
+type CloudAssetConnector interface {
+    SupportedTypeCodes() []string
+    Discover(ctx context.Context, scope SyncScope, cursor string) (DiscoveryPage, error)
+    Normalize(ctx context.Context, resource ExternalResource) (NormalizedAsset, error)
 }
 ```
 
-插件通过注册表按类型或供应商分发，核心服务避免出现不断增长的 `if type == ecs/rds/...`。接口具有版本号；凭证通过运行上下文临时获取，不放入模型定义。新增插件随应用构建发布，V1 不开放用户上传可执行插件。
+插件通过注册表按类型或供应商分发，核心服务避免出现不断增长的 `if type == ecs/rds/...`。接口具有版本号；凭证通过运行上下文临时获取，不放入模型定义。新增插件通过显式 `Register` 装配为普通 Go 包并随应用编译发布；普通字段配置仍然无需重新编译。V1 不使用 Go 动态 `.so` 插件，也不开放用户上传可执行插件。Go 官方说明动态插件存在平台和构建一致性等限制，静态注册更适合首期部署。[Go plugin 文档](https://pkg.go.dev/plugin)
 
 ### 6.5 模型版本与索引
 
@@ -358,7 +408,7 @@ flowchart TD
 
 流程中的人工审批任务和执行验收任务含义不同。审批通过进入 `APPROVED`，运维认领进入 `FULFILLING`，提交交付后进入 `WAITING_ACCEPTANCE`，开发验收通过才进入 `COMPLETED`。
 
-Flowable 为流程执行状态的事实来源，申请状态作为业务摘要在同一事务中更新；定期对账检查不一致。执行任务和验收记录引用流程实例及节点实例，不重新实现第二套审批运行时。
+Go workflow 模块的持久化流程实例、节点实例和任务为流程执行状态的事实来源，申请状态是业务摘要。一次流转在同一个 PostgreSQL 事务中完成任务决定、节点转换、申请状态、审计事件和 Outbox 写入；任何一步失败都回滚。执行和验收记录引用同一流程实例及节点实例，定期对账检查状态不一致。
 
 ### 7.4 人员和组织变动
 
@@ -379,7 +429,7 @@ Flowable 为流程执行状态的事实来源，申请状态作为业务摘要�
 
 ### 7.6 幂等和外部副作用
 
-申请提交、认领、审批、交付和验收均要求幂等键或任务版本。并发审批通过任务行锁或引擎乐观锁确保只成功一次；重复点击返回已有结果。
+申请提交、认领、审批、交付和验收均要求幂等键或任务版本。并发审批通过流程实例行锁与任务版本条件更新确保只成功一次；重复点击返回已有结果。
 
 外部执行使用稳定的作业 ID，保存 `PENDING/RUNNING/SUCCEEDED/FAILED/UNKNOWN` 和结果引用。调用超时后若外部结果不确定，先查询确认，不盲目重复创建资源。未来自动化插件必须支持外部幂等标识或补偿策略，人工执行也需记录已执行步骤和重试依据。
 
@@ -397,6 +447,25 @@ Flowable 为流程执行状态的事实来源，申请状态作为业务摘要�
 
 紧急流程是单独授权的模板，普通申请人不能通过自填“紧急”绕过正常流程。
 
+### 7.8 Go 审批状态机的范围与演进
+
+V1 自建的是业务审批状态机，不宣称兼容完整 BPMN 标准。其实现需要独立评审和并发恢复验证，不能只用一列状态及一组前端按钮代替。
+
+| 方案 | V1 决策 | 原因与代价 |
+| --- | --- | --- |
+| Go 持久化审批状态机 | 采用 | 统一 Go 技术栈，本地事务清晰；需自行实现任务、选人、会签、定时器和恢复逻辑 |
+| Flowable 独立服务 | 后续完整 BPMN 候选 | 可通过 REST 集成，但增加 Java 服务及跨服务一致性成本，不能继续使用同库本地事务假设 |
+
+支持节点限定为开始、人工审批、条件分支、人工执行、验收及结束。审批节点支持单人、或签、会签；会签通过同一节点的多个参与人任务实现，V1 不支持任意并行分支汇聚、嵌套子流程和用户编写循环。退回重提创建新实例；验收返工使用固定转换，并增加节点激活序号。
+
+发布流程时固化定义版本、表单版本和受控路由条件。创建实例时绑定版本；发布新版本只影响新实例，运行中实例不自动迁移。管理员重分配、终止和异常恢复通过显式命令及审计完成，禁止直接修改数据库来跳节点。
+
+推进时先锁定流程实例，再校验任务和当前资格，写入唯一决定，计算节点结果，创建下一批任务及定时器，更新业务摘要后提交。会签参与者进入节点时形成固定名单；人员失效只能经记录明确的替换操作处理，不能因用户退组而偷偷减少所需票数。
+
+或签首个同意使节点完成，剩余任务作废；会签任一拒绝使节点拒绝，全部必要参与人同意才通过。决定与节点完成均在实例锁内计算；已终止节点的迟到决定返回冲突，不改变结果。
+
+通过 `WorkflowService` 暴露启动、决定、认领、交付、验收和查询等命令；业务模块不依赖引擎表结构。未来切换外部引擎时，新实例可选择新运行时，旧实例由原运行时结束，历史保留引擎标识与外部实例 ID；跨服务命令采用 Outbox、幂等收件箱及对账，不尝试伪装成数据库原子提交。
+
 ## 8 数据模型与约束
 
 | 领域 | 主要表 | 关键约束 |
@@ -409,7 +478,8 @@ Flowable 为流程执行状态的事实来源，申请状态作为业务摘要�
 | 关系网络 | asset_relation_type、asset_relation、network_space、ip_prefix、ip_address、ip_assignment | 关系端点有效；空间内 IP 唯一；同一地址有效分配唯一 |
 | 云同步 | cloud_account、external_resource_identity、sync_job、sync_checkpoint、sync_diff | 外部身份唯一；同范围并发同步受控 |
 | 申请 | request、request_revision、request_asset、fulfillment_task、delivery、acceptance | 修订不可变；交付有版本；成功验收对应确定交付版本 |
-| 流程外围 | workflow_template、workflow_route、workflow_instance_link、participant_resolution | 发布版本不覆盖；规则冲突检测；关联 Flowable 实例 |
+| 流程定义 | workflow_template、workflow_definition_version、workflow_node_definition、workflow_route | 发布版本不覆盖；路由冲突检测；只允许受控节点与转换 |
+| 流程运行时 | workflow_instance、workflow_node_instance、workflow_task、workflow_candidate、workflow_decision、workflow_timer、participant_resolution | 实例绑定定义版本；任务决定唯一；节点激活序号区分重新进入；状态与业务摘要同事务更新 |
 | 集成审计 | job、outbox_event、event_delivery、notification、audit_event、attachment | 幂等键唯一；失败可重试；附件按业务权限访问 |
 
 用户、部门和资产使用稳定 ID，名称变化不影响引用。资产和审批历史保留关键字段快照，用户停用采用逻辑状态，避免删除人员导致历史失真。
@@ -452,9 +522,15 @@ Flowable 为流程执行状态的事实来源，申请状态作为业务摘要�
 
 资产详情页包括概览、类型属性、归属和权限、网络和关联、费用期限、变更记录、关联工单。流程详情页同时展示节点进度、选人依据、表单版本、审批意见、执行记录和验收结果。
 
-V1 流程配置台以固定模板和受控节点参数为主，流程 XML 由受信任管理员发布。不开放任意脚本任务或任意表达式；复杂可视化设计器后续建设。
+V1 流程配置台以固定模板和受控节点参数为主，由管理员发布校验后的 JSON 定义。前端编辑器输出稳定节点 ID、节点类型、选人策略、超时和条件；后端检查节点可达、终止路径、白名单条件及固定退回规则。不开放任意脚本或任意表达式；完整 BPMN 可视化设计器后续另行评估。
 
 ## 10 安全与运行保障
+
+所有前后端调用强制使用 HTTPS，实时连接使用 WSS；TLS 优先 1.3，必要时兼容安全配置的 1.2。页面、登录回调、上传下载同样加密，禁止关闭证书验证。反向代理到 Go API 跨主机或 Pod 网络时继续使用 TLS，按需启用 mTLS，避免入口解密后以明文穿过内部网络。同机 loopback 或 Unix socket 的解密边界须明确限定。[OWASP TLS](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html)
+
+已确定的加密方案为“全接口 HTTPS，敏感数据按需额外加密”。优先通过凭证引用和受控操作避免向浏览器返回秘密；确需应用层报文加密时使用经过评审的标准化方案，并明确密钥管理、轮换、防重放和终端边界。禁止在前端写死共享密钥或把 Base64、签名当作加密。
+
+认证、对象及字段授权、Cookie 会话与 CSRF、CORS 允许列表、限流和幂等均独立实现。CORS 和加密本身不授予权限。统一前端客户端落实传输配置和错误处理，后端逐接口重新验证权限及业务状态。具体技能选型、代码规范和安全验收见 [开发及接口安全规范](development-standards.md)。
 
 认证优先对接企业现有 OIDC；没有身份源时提供本地账号和安全密码哈希。管理员和高风险操作支持 MFA 或二次认证。会话需要可撤销，离职停用不等待长效令牌自然过期。
 
@@ -472,7 +548,7 @@ V1 流程配置台以固定模板和受控节点参数为主，流程 XML 由受
 
 | 阶段 | 交付 | 验收重点 |
 | --- | --- | --- |
-| P0 技术验证 | 登录骨架、数据库迁移、Flowable 嵌入、jCasbin 与范围查询原型 | 同一事务回滚、策略与查询一致、版本兼容 |
+| P0 技术验证 | Vue 与 Go 独立工程、OpenAPI、Go 登录会话、数据库迁移、审批状态机和 Casbin 原型 | 分离部署联调、CSRF 与 CORS、同事务回滚、权限范围一致、版本兼容 |
 | P1 组织权限 | 用户部门用户组、角色绑定、项目支持组、审计 | 部门隔离、跨部门授权、撤权失效、不能提权 |
 | P2 资产基础 | 模型配置、资产 CRUD、IPAM、关系、历史、导入导出 | 不改核心代码新增普通类型，IP 并发分配和依赖删除约束 |
 | P3 审批交付 | 主流程、选人、退回、会签或签、执行和验收 | 权限与任务资格同时满足；异常和并发可恢复 |
@@ -489,6 +565,10 @@ V1 发布应完成以下端到端场景：
 7. 云端分页失败不会把资产当成消失；重试不会重复入库，云同步不会覆盖人工维护的负责人。
 8. CMDB 删除不触发云端销毁；存在有效依赖和运行中工单时按规则阻止删除。
 9. 通知失败重试不重复推进流程；数据库或应用重启后，待办和持久化作业仍能恢复。
+10. 两个并发审批请求只产生一次有效流转；事务任一步失败时，任务、申请、审计与 Outbox 一同回滚。
+11. 会签中的并发同意与拒绝按明确规则收敛；旧节点定时器不能推进已完成或已重新激活的节点。
+12. worker 租约过期重新领取后，旧 worker 的迟到结果不能覆盖新执行记录，外部结果不确定时不会盲目重试。
+13. 前端与 Go API 独立构建和部署；同源代理及配置的跨域环境均能登录，未授权来源和缺少 CSRF 令牌的变更请求被拒绝。
 
 ## 12 优先补充能力与待定业务参数
 
