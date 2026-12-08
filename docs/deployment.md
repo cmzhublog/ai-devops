@@ -83,7 +83,10 @@ docker compose --env-file .env -f deploy/compose.yaml up -d --wait
 
 ```bash
 SMOKE_ORIGIN=https://localhost:9443 node scripts/smoke.mjs
+SMOKE_ORIGIN=https://localhost:9443 node scripts/management-smoke.mjs
 ```
+
+管理 smoke 仅操作本次创建的独立测试记录，按依赖倒序删除；用户与部门软删除的审计历史会保留。迁移 00002 自动扩充现有内置管理员角色的权限，并增加管理版本与软删除字段；升级执行 make deploy 会先完成迁移。
 
 已验证网关登录、Cookie 与 CSRF、权限列表及退出，另有 Go 测试覆盖伪造转发头拒绝、Unix 连接信任、Socket 路径保护与原有权限隔离。Nginx 的网关及前端健康检查验证配置可加载，真实路由可用性由 smoke 检查确认。
 

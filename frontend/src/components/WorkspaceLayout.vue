@@ -32,6 +32,18 @@ const entries = computed(() =>
       visible: props.capabilities.includes('iam.department.read'),
     },
     {
+      path: '/groups',
+      title: '用户组管理',
+      icon: TeamOutlined,
+      visible: props.capabilities.includes('iam.group.read'),
+    },
+    {
+      path: '/role-bindings',
+      title: '授权管理',
+      icon: SafetyOutlined,
+      visible: props.capabilities.includes('iam.binding.read'),
+    },
+    {
       path: '/roles',
       title: '角色权限',
       icon: SafetyOutlined,

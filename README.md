@@ -2,7 +2,7 @@
 
 面向企业内部的组织权限、资产配置管理和审批交付平台。采用 Vue 3 与 TypeScript 前端、Go 后端、PostgreSQL 数据库，前后端独立构建部署，全部浏览器接口经 HTTPS 调用。
 
-已实现基础工程、登录退出、持久化安全会话、用户和部门查询及创建、角色定义查询和部门范围 RBAC。完整 V1 仍在开发，具体边界见 [实现状态](docs/implementation-status.md)。
+已实现基础工程、登录退出、持久化安全会话、用户、部门、角色、用户组和授权绑定的增删改查，以及部门范围 RBAC。完整 V1 仍在开发，具体边界见 [实现状态](docs/implementation-status.md)。
 
 ## Docker Compose 部署
 

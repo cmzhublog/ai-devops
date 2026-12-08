@@ -27,6 +27,16 @@ const router = createRouter({
       component: () => import('./views/RolesView.vue'),
       meta: { title: '角色权限' },
     },
+    {
+      path: '/groups',
+      component: () => import('./views/GroupsView.vue'),
+      meta: { title: '用户组管理' },
+    },
+    {
+      path: '/role-bindings',
+      component: () => import('./views/BindingsView.vue'),
+      meta: { title: '授权管理' },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

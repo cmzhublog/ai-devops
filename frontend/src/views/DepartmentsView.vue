@@ -1,75 +1,64 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, shallowRef } from 'vue'
-import {
-  Alert,
-  Button,
-  Form,
-  FormItem,
-  Input,
-  Modal,
-  Select,
-  Table,
-  message,
-} from 'ant-design-vue'
+import { computed, onMounted, shallowRef } from 'vue'
+import { Alert, Button, Space, Table } from 'ant-design-vue'
 import {
   ApartmentOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons-vue'
 import {
-  createDepartment,
+  deleteDepartment,
+  getDepartment,
   listDepartments,
   type Department,
 } from '../api/identity'
 import { useRemoteList } from '../composables/useRemoteList'
-
+import { useDetails } from '../composables/useDetails'
+import DetailDialog from '../components/DetailDialog.vue'
+import DepartmentFormDialog from '../components/DepartmentFormDialog.vue'
+import { confirmDeletion } from '../components/deletion'
 const props = defineProps<{ capabilities: string[] }>()
+const can = (action: string) =>
+  props.capabilities.includes(`iam.department.${action}`)
 const { items, pending, error, reload } = useRemoteList<Department>(
   async (signal) => (await listDepartments(signal)).items,
 )
-const canCreate = computed(() =>
-  props.capabilities.includes('iam.department.create'),
-)
-const names = computed(
-  () => new Map(items.value.map((item) => [item.id, item.name])),
-)
-const options = computed(() => [
-  { label: '无上级部门', value: '' },
-  ...items.value.map((item) => ({ label: item.name, value: item.id })),
-])
+const names = computed(() => new Map(items.value.map((d) => [d.id, d.name])))
 const columns = [
   { title: '部门名称', key: 'name' },
   { title: '上级部门', key: 'parent' },
-  { title: '部门标识', dataIndex: 'id' },
+  { title: '操作', key: 'actions', width: 190 },
 ]
-const open = shallowRef(false)
-const saving = shallowRef(false)
-const formError = shallowRef('')
-const form = reactive({ name: '', parent_id: '' })
+const editorOpen = shallowRef(false)
+const editing = shallowRef<Department | null>(null)
+const detail = useDetails(getDepartment)
+const fields = computed(() =>
+  detail.record.value
+    ? [
+        { label: '部门名称', value: detail.record.value.name },
+        {
+          label: '上级部门',
+          value:
+            names.value.get(detail.record.value.parent_id) ?? '无上级或范围外',
+        },
+        { label: '记录版本', value: detail.record.value.version },
+      ]
+    : [],
+)
 onMounted(reload)
-function closeForm() {
-  open.value = false
-  form.name = ''
-  form.parent_id = ''
-  formError.value = ''
+function edit(record: Department | null) {
+  editing.value = record
+  editorOpen.value = true
 }
-async function save() {
-  if (saving.value) return
-  saving.value = true
-  formError.value = ''
-  try {
-    await createDepartment({ ...form })
-    closeForm()
-    message.success('部门已创建')
-    await reload()
-  } catch (cause) {
-    formError.value = cause instanceof Error ? cause.message : '创建失败'
-  } finally {
-    saving.value = false
-  }
+function remove(record: Department) {
+  confirmDeletion(
+    record.name,
+    '仅可删除没有下级部门、在用用户和授权引用的部门，历史记录保留。',
+    () => deleteDepartment(record),
+    reload,
+  )
 }
 </script>
-
 <template>
   <section>
     <div class="page-heading">
@@ -78,7 +67,7 @@ async function save() {
         <h1>部门管理</h1>
         <p class="muted">维护组织层级，为账号归属和数据范围提供依据。</p>
       </div>
-      <Button v-if="canCreate" type="primary" @click="open = true"
+      <Button v-if="can('create')" type="primary" @click="edit(null)"
         ><PlusOutlined />新增部门</Button
       >
     </div>
@@ -112,48 +101,46 @@ async function save() {
             record.parent_id
               ? (names.get(record.parent_id) ?? '范围外部门')
               : '根部门'
-          }}</span></template
+          }}</span
+          ><Space v-else-if="column.key === 'actions'"
+            ><Button type="link" size="small" @click="detail.show(record.id)"
+              >详情</Button
+            ><Button
+              v-if="can('update')"
+              type="link"
+              size="small"
+              @click="edit(record as Department)"
+              >编辑</Button
+            ><Button
+              v-if="can('delete')"
+              type="link"
+              size="small"
+              danger
+              @click="remove(record as Department)"
+              >删除</Button
+            ></Space
+          ></template
         >
         <template #emptyText>当前范围内暂无部门</template>
       </Table>
     </section>
     <p class="data-scope-hint">
-      部门层级不会自动授予权限，是否包含下级部门由授权范围明确指定。
+      删除前请先处理成员、下级部门和授权引用。部门层级不等于操作权限继承。
     </p>
-    <Modal
-      :open="open"
-      title="新增部门"
-      :footer="null"
-      :closable="!saving"
-      :mask-closable="false"
-      @cancel="closeForm"
-    >
-      <Alert
-        v-if="formError"
-        :message="formError"
-        type="error"
-        role="alert"
-        class="form-alert"
-      />
-      <Form layout="vertical" :model="form" @finish="save">
-        <FormItem
-          label="部门名称"
-          name="name"
-          :rules="[
-            { required: true, whitespace: true, message: '请输入部门名称' },
-          ]"
-          ><Input v-model:value="form.name" :maxlength="80"
-        /></FormItem>
-        <FormItem label="上级部门" name="parent_id"
-          ><Select v-model:value="form.parent_id" :options="options"
-        /></FormItem>
-        <div class="form-actions">
-          <Button :disabled="saving" @click="closeForm">取消</Button
-          ><Button type="primary" html-type="submit" :loading="saving"
-            >创建部门</Button
-          >
-        </div>
-      </Form>
-    </Modal>
+    <DepartmentFormDialog
+      :open="editorOpen"
+      :record="editing"
+      :departments="items"
+      @close="editorOpen = false"
+      @saved="reload"
+    />
+    <DetailDialog
+      :open="detail.open.value"
+      title="部门详情"
+      :pending="detail.pending.value"
+      :error="detail.error.value"
+      :fields="fields"
+      @close="detail.close"
+    />
   </section>
 </template>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/model"
@@ -19,7 +20,17 @@ e = some(where (p.eft == allow))
 [matchers]
 m = r.role == p.role && r.action == p.action`
 
-var Permissions = []string{"iam.user.read", "iam.user.create", "iam.department.read", "iam.department.create", "iam.role.read"}
+var Permissions = []string{
+	"iam.user.read", "iam.user.create", "iam.user.update", "iam.user.delete",
+	"iam.department.read", "iam.department.create", "iam.department.update", "iam.department.delete",
+	"iam.role.read", "iam.role.create", "iam.role.update", "iam.role.delete", "iam.permission.read",
+	"iam.binding.read", "iam.binding.create", "iam.binding.update", "iam.binding.delete",
+	"iam.group.read", "iam.group.create", "iam.group.update", "iam.group.delete",
+}
+
+func IsGlobalAction(action string) bool {
+	return strings.HasPrefix(action, "iam.role.") || strings.HasPrefix(action, "iam.binding.") || strings.HasPrefix(action, "iam.group.") || action == "iam.permission.read"
+}
 
 type Scope struct {
 	All           bool
@@ -92,7 +103,7 @@ func (s *Service) Capabilities(ctx context.Context, userID string) ([]string, er
 		if err != nil {
 			return nil, err
 		}
-		if action == "iam.role.read" && !scope.All {
+		if IsGlobalAction(action) && !scope.All {
 			continue
 		}
 		if scope.All || len(scope.DepartmentIDs) > 0 {

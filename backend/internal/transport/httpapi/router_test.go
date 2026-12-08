@@ -96,6 +96,12 @@ func TestHTTPSCookieCSRFCORSAndRevocation(t *testing.T) {
 	if res.StatusCode != 403 {
 		t.Fatal("CSRF-free write must fail")
 	}
+	for _, method := range []string{"PUT", "DELETE"} {
+		res = perform(method, "/api/v1/users/"+uuid.NewString(), "{}", "", "https://console.example", cookie)
+		if res.StatusCode != 403 {
+			t.Fatalf("CSRF-free %s must fail: %d", method, res.StatusCode)
+		}
+	}
 	res = perform("POST", "/api/v1/departments", `{"name":"blocked","parent_id":"","role":"admin"}`, body.CSRFToken, "https://console.example", cookie)
 	if res.StatusCode != 400 {
 		t.Fatal("unknown write fields must fail")

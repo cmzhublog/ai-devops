@@ -22,12 +22,19 @@ type Department struct {
 	Name      string             `json:"name"`
 	ParentID  pgtype.UUID        `json:"parent_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Version   int32              `json:"version"`
+	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
 }
 
 type DepartmentClosure struct {
 	AncestorID   string `json:"ancestor_id"`
 	DescendantID string `json:"descendant_id"`
 	Depth        int32  `json:"depth"`
+}
+
+type GroupMember struct {
+	GroupID string `json:"group_id"`
+	UserID  string `json:"user_id"`
 }
 
 type RateLimit struct {
@@ -37,18 +44,23 @@ type RateLimit struct {
 }
 
 type Role struct {
-	ID   string `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Version int32  `json:"version"`
+	Builtin bool   `json:"builtin"`
 }
 
 type RoleBinding struct {
-	ID           string             `json:"id"`
-	UserID       string             `json:"user_id"`
-	RoleID       string             `json:"role_id"`
-	ScopeKind    string             `json:"scope_kind"`
-	DepartmentID pgtype.UUID        `json:"department_id"`
-	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	ID                  string             `json:"id"`
+	UserID              pgtype.UUID        `json:"user_id"`
+	RoleID              string             `json:"role_id"`
+	ScopeKind           string             `json:"scope_kind"`
+	DepartmentID        pgtype.UUID        `json:"department_id"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	GroupID             pgtype.UUID        `json:"group_id"`
+	SubjectDepartmentID pgtype.UUID        `json:"subject_department_id"`
+	Version             int32              `json:"version"`
 }
 
 type RolePermission struct {
@@ -74,4 +86,13 @@ type User struct {
 	Active       bool               `json:"active"`
 	AuthVersion  int32              `json:"auth_version"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	Version      int32              `json:"version"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type UserGroup struct {
+	ID      string `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Version int32  `json:"version"`
 }

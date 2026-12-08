@@ -131,17 +131,21 @@ type Department struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	ParentID string `json:"parent_id"`
+	Version  int32  `json:"version"`
 }
 type UserRecord struct {
 	User
 	DepartmentName string `json:"department_name"`
 	Active         bool   `json:"active"`
+	Version        int32  `json:"version"`
 }
 type Role struct {
 	ID          string   `json:"id"`
 	Code        string   `json:"code"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
+	Version     int32    `json:"version"`
+	Builtin     bool     `json:"builtin"`
 }
 
 func (s *Service) Departments(ctx context.Context, actor string) ([]Department, error) {
@@ -155,27 +159,34 @@ func (s *Service) Departments(ctx context.Context, actor string) ([]Department, 
 	}
 	items := []Department{}
 	for _, r := range rows {
-		items = append(items, Department{ID: r.ID, Name: r.Name, ParentID: r.ParentID})
+		items = append(items, Department{ID: r.ID, Name: r.Name, ParentID: r.ParentID, Version: r.Version})
 	}
 	return items, nil
 }
 
 func (s *Service) Users(ctx context.Context, actor string, page, pageSize int32) ([]UserRecord, int64, error) {
+	return s.SearchUsers(ctx, actor, page, pageSize, "")
+}
+
+func (s *Service) SearchUsers(ctx context.Context, actor string, page, pageSize int32, search string) ([]UserRecord, int64, error) {
+	if len(search) > 100 {
+		return nil, 0, apperror.ErrInvalid
+	}
 	scope, err := s.require(ctx, actor, "iam.user.read")
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.queries.ListUsers(ctx, dbgen.ListUsersParams{AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs, Limit: pageSize, Offset: (page - 1) * pageSize})
+	rows, err := s.queries.ListUsers(ctx, dbgen.ListUsersParams{Search: search, AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs, Limit: pageSize, Offset: (page - 1) * pageSize})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list users: %w", err)
 	}
-	total, err := s.queries.CountUsers(ctx, dbgen.CountUsersParams{AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs})
+	total, err := s.queries.CountUsers(ctx, dbgen.CountUsersParams{Search: search, AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count users: %w", err)
 	}
 	items := []UserRecord{}
 	for _, r := range rows {
-		items = append(items, UserRecord{User: User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DepartmentID: r.DepartmentID}, DepartmentName: r.DepartmentName, Active: r.Active})
+		items = append(items, UserRecord{User: User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DepartmentID: r.DepartmentID}, DepartmentName: r.DepartmentName, Active: r.Active, Version: r.Version})
 	}
 	return items, total, nil
 }
@@ -195,7 +206,7 @@ func (s *Service) Roles(ctx context.Context, actor string) ([]Role, error) {
 	}
 	items := []Role{}
 	for _, r := range rows {
-		items = append(items, Role{ID: r.ID, Code: r.Code, Name: r.Name, Permissions: r.Permissions})
+		items = append(items, Role{ID: r.ID, Code: r.Code, Name: r.Name, Permissions: r.Permissions, Version: r.Version, Builtin: r.Builtin})
 	}
 	return items, nil
 }
@@ -210,27 +221,28 @@ func (s *Service) CreateDepartment(ctx context.Context, actor, requestID string,
 			return Department{}, apperror.ErrInvalid
 		}
 	}
-	scope, err := s.require(ctx, actor, "iam.department.create")
-	if err != nil {
-		return Department{}, err
-	}
-	if !scope.All && (input.ParentID == "" || !scope.Contains(input.ParentID)) {
-		return Department{}, apperror.ErrForbidden
-	}
 	id := uuid.NewString()
-	err = s.withinTx(ctx, func(q *dbgen.Queries) error {
+	err := s.manage(ctx, actor, requestID, "iam.department.create", id, func(q *dbgen.Queries, auth *authorization.Service, scope authorization.Scope) error {
+		if !scope.All && (input.ParentID == "" || !scope.Contains(input.ParentID)) {
+			return apperror.ErrForbidden
+		}
+		if input.ParentID != "" {
+			if _, err := q.FindManagedDepartment(ctx, input.ParentID); err != nil {
+				return err
+			}
+		}
 		if err := q.InsertDepartment(ctx, dbgen.InsertDepartmentParams{ID: id, Name: input.Name, ParentID: input.ParentID}); err != nil {
 			return err
 		}
 		if err := q.InsertDepartmentClosure(ctx, dbgen.InsertDepartmentClosureParams{ID: id, ParentID: input.ParentID}); err != nil {
 			return err
 		}
-		return q.RecordAudit(ctx, dbgen.RecordAuditParams{ID: uuid.NewString(), ActorID: actor, Action: "iam.department.create", ObjectID: id, RequestID: requestID})
+		return nil
 	})
 	if err != nil {
 		return Department{}, classifyWrite(err)
 	}
-	return Department{ID: id, Name: input.Name, ParentID: input.ParentID}, nil
+	return Department{ID: id, Name: input.Name, ParentID: input.ParentID, Version: 1}, nil
 }
 
 func (s *Service) CreateUser(ctx context.Context, actor, requestID string, input CreateUserInput) (User, error) {
@@ -241,23 +253,25 @@ func (s *Service) CreateUser(ctx context.Context, actor, requestID string, input
 	if _, err := uuid.Parse(input.DepartmentID); err != nil {
 		return User{}, apperror.ErrInvalid
 	}
-	scope, err := s.require(ctx, actor, "iam.user.create")
-	if err != nil {
-		return User{}, err
-	}
-	if !scope.Contains(input.DepartmentID) {
-		return User{}, apperror.ErrForbidden
-	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), 12)
 	if err != nil {
 		return User{}, fmt.Errorf("hash new password: %w", err)
 	}
 	id := uuid.NewString()
-	err = s.withinTx(ctx, func(q *dbgen.Queries) error {
+	err = s.manage(ctx, actor, requestID, "iam.user.create", id, func(q *dbgen.Queries, auth *authorization.Service, scope authorization.Scope) error {
+		if !scope.Contains(input.DepartmentID) {
+			return apperror.ErrForbidden
+		}
+		if _, err := q.FindManagedDepartment(ctx, input.DepartmentID); err != nil {
+			return err
+		}
+		if err := checkUserPlacement(ctx, q, auth, actor, id, input.DepartmentID); err != nil {
+			return err
+		}
 		if err := q.InsertUser(ctx, dbgen.InsertUserParams{ID: id, Username: input.Username, DisplayName: input.DisplayName, DepartmentID: input.DepartmentID, PasswordHash: string(hash)}); err != nil {
 			return err
 		}
-		return q.RecordAudit(ctx, dbgen.RecordAuditParams{ID: uuid.NewString(), ActorID: actor, Action: "iam.user.create", ObjectID: id, RequestID: requestID})
+		return nil
 	})
 	if err != nil {
 		return User{}, classifyWrite(err)
@@ -293,6 +307,15 @@ func randomToken() string {
 	return hex.EncodeToString(buf[:])
 }
 func classifyWrite(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperror.ErrNotFound
+	}
+	if errors.Is(err, apperror.ErrInvalid) || errors.Is(err, apperror.ErrConflict) || errors.Is(err, apperror.ErrForbidden) || errors.Is(err, apperror.ErrProtected) {
+		return err
+	}
 	var pgerr *pgconn.PgError
 	if errors.As(err, &pgerr) {
 		switch pgerr.Code {

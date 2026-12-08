@@ -1,11 +1,11 @@
 -- name: FindLogin :one
 SELECT id::text, username, display_name, department_id::text, password_hash, active, auth_version
-FROM users WHERE username = $1;
+FROM users WHERE username = $1 AND deleted_at IS NULL;
 
 -- name: FindSession :one
 SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, s.csrf_token
 FROM sessions s JOIN users u ON u.id = s.user_id
-WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active AND s.auth_version = u.auth_version;
+WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active AND u.deleted_at IS NULL AND s.auth_version = u.auth_version;
 
 -- name: InsertSession :exec
 INSERT INTO sessions(token_hash, user_id, csrf_token, auth_version, expires_at)
@@ -18,25 +18,27 @@ DELETE FROM sessions WHERE token_hash = $1;
 SELECT r.code, rp.permission, b.scope_kind, COALESCE(b.department_id::text, '')::text AS department_id
 FROM role_bindings b JOIN roles r ON r.id = b.role_id
 JOIN role_permissions rp ON rp.role_id = r.id
-JOIN users principal ON principal.id = b.user_id
-WHERE b.user_id = $1::uuid AND principal.active AND (b.expires_at IS NULL OR b.expires_at > now());
+JOIN users principal ON principal.id = sqlc.arg(user_id)::uuid
+WHERE (b.user_id=principal.id OR b.group_id IN (SELECT group_id FROM group_members WHERE user_id=principal.id) OR b.subject_department_id=principal.department_id) AND principal.active AND principal.deleted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > now());
 
 -- name: ExpandDepartment :many
-SELECT descendant_id::text FROM department_closure WHERE ancestor_id = $1::uuid;
+SELECT c.descendant_id::text FROM department_closure c JOIN departments d ON d.id=c.descendant_id WHERE c.ancestor_id = $1::uuid AND d.deleted_at IS NULL;
 
 -- name: ListDepartments :many
-SELECT id::text, name, COALESCE(parent_id::text, '')::text AS parent_id
-FROM departments WHERE sqlc.arg(all_departments)::boolean OR id::text = ANY(sqlc.arg(department_ids)::text[])
+SELECT id::text, name, COALESCE(parent_id::text, '')::text AS parent_id, version
+FROM departments WHERE deleted_at IS NULL AND (sqlc.arg(all_departments)::boolean OR id::text = ANY(sqlc.arg(department_ids)::text[]))
 ORDER BY name, id;
 
 -- name: ListUsers :many
-SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active
+SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active, u.version
 FROM users u JOIN departments d ON d.id = u.department_id
-WHERE sqlc.arg(all_departments)::boolean OR u.department_id::text = ANY(sqlc.arg(department_ids)::text[])
+WHERE u.deleted_at IS NULL AND (sqlc.arg(all_departments)::boolean OR u.department_id::text = ANY(sqlc.arg(department_ids)::text[]))
+AND (sqlc.arg(search)::text='' OR u.username ILIKE '%'||sqlc.arg(search)::text||'%' OR u.display_name ILIKE '%'||sqlc.arg(search)::text||'%')
 ORDER BY u.created_at, u.id LIMIT $1 OFFSET $2;
 
 -- name: CountUsers :one
-SELECT count(*) FROM users WHERE sqlc.arg(all_departments)::boolean OR department_id::text = ANY(sqlc.arg(department_ids)::text[]);
+SELECT count(*) FROM users WHERE deleted_at IS NULL AND (sqlc.arg(all_departments)::boolean OR department_id::text = ANY(sqlc.arg(department_ids)::text[]))
+AND (sqlc.arg(search)::text='' OR username ILIKE '%'||sqlc.arg(search)::text||'%' OR display_name ILIKE '%'||sqlc.arg(search)::text||'%');
 
 -- name: InsertDepartment :exec
 INSERT INTO departments(id, name, parent_id) VALUES(sqlc.arg(id)::uuid, sqlc.arg(name), NULLIF(sqlc.arg(parent_id)::text, '')::uuid);
@@ -60,7 +62,7 @@ reset_at = CASE WHEN rate_limits.reset_at <= now() THEN now() + interval '1 minu
 RETURNING attempts;
 
 -- name: ListRoles :many
-SELECT r.id::text AS id, r.code, r.name, COALESCE(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}')::text[] AS permissions
+SELECT r.id::text AS id, r.code, r.name, r.version, r.builtin, COALESCE(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}')::text[] AS permissions
 FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id GROUP BY r.id ORDER BY r.code;
 
 -- name: CountUsersTotal :one

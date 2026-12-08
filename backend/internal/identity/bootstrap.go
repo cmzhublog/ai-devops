@@ -55,7 +55,7 @@ func (s *Service) bootstrap(ctx context.Context, password string, preserveExisti
 		if err := q.InsertUser(ctx, dbgen.InsertUserParams{ID: userID, Username: "admin", DisplayName: "平台管理员", DepartmentID: departmentID, PasswordHash: string(hash)}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO roles(id,code,name) VALUES($1,'platform_admin','平台管理员')", roleID); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO roles(id,code,name,builtin) VALUES($1,'platform_admin','平台管理员',true)", roleID); err != nil {
 			return err
 		}
 		for _, action := range authorization.Permissions {

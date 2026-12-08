@@ -662,3 +662,9 @@ a.nav-entry:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+.field-error {
+  margin: 8px 0;
+  color: #b83434;
+  font-size: 12px;
+}

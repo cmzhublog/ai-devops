@@ -58,6 +58,7 @@ func newRouter(h *Handler) *gin.Engine {
 	secured.GET("/users", h.users)
 	secured.POST("/users", h.createUser)
 	secured.GET("/roles", h.roles)
+	h.registerManagement(secured)
 	return r
 }
 
@@ -98,12 +99,12 @@ func (h *Handler) security(c *gin.Context) {
 			h.fail(c, apperror.ErrForbidden)
 			return
 		}
-		c.Header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With, If-Match")
 		c.AbortWithStatus(204)
 		return
 	}
-	if c.Request.Method == http.MethodPost {
+	if unsafeMethod(c.Request.Method) {
 		if !h.origins[origin] || c.GetHeader("X-Requested-With") != "ai-devops" {
 			h.fail(c, apperror.ErrForbidden)
 			return
@@ -134,7 +135,7 @@ func (h *Handler) authenticate(c *gin.Context) {
 		h.fail(c, err)
 		return
 	}
-	if c.Request.Method == http.MethodPost && subtle.ConstantTimeCompare([]byte(c.GetHeader("X-CSRF-Token")), []byte(session.CSRFToken)) != 1 {
+	if unsafeMethod(c.Request.Method) && subtle.ConstantTimeCompare([]byte(c.GetHeader("X-CSRF-Token")), []byte(session.CSRFToken)) != 1 {
 		h.fail(c, apperror.ErrForbidden)
 		return
 	}
@@ -210,7 +211,7 @@ func (h *Handler) users(c *gin.Context) {
 		h.fail(c, apperror.ErrInvalid)
 		return
 	}
-	items, total, err := h.identity.Users(c.Request.Context(), currentSession(c).User.ID, int32(page), int32(pageSize))
+	items, total, err := h.identity.SearchUsers(c.Request.Context(), currentSession(c).User.ID, int32(page), int32(pageSize), c.Query("q"))
 	if err != nil {
 		h.fail(c, err)
 		return
@@ -275,6 +276,10 @@ func (h *Handler) decode(c *gin.Context, value any) bool {
 func (h *Handler) fail(c *gin.Context, err error) {
 	status, code, message := 500, "INTERNAL_ERROR", "服务暂时不可用"
 	switch {
+	case errors.Is(err, apperror.ErrNotFound):
+		status, code, message = 404, "NOT_FOUND", "记录不存在或已被删除"
+	case errors.Is(err, apperror.ErrProtected):
+		status, code, message = 409, "PROTECTED_RESOURCE", "记录仍被引用、涉及管理员保护或当前操作不允许，请先处理关联后重试"
 	case errors.Is(err, apperror.ErrTooLarge):
 		status, code, message = 413, "PAYLOAD_TOO_LARGE", "请求内容超过允许大小"
 	case errors.Is(err, apperror.ErrUnauthorized):
@@ -307,4 +312,8 @@ func originSet(origins []string) map[string]bool {
 		result[origin] = true
 	}
 	return result
+}
+
+func unsafeMethod(method string) bool {
+	return method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete
 }

@@ -12,16 +12,18 @@ import (
 )
 
 const countUsers = `-- name: CountUsers :one
-SELECT count(*) FROM users WHERE $1::boolean OR department_id::text = ANY($2::text[])
+SELECT count(*) FROM users WHERE deleted_at IS NULL AND ($1::boolean OR department_id::text = ANY($2::text[]))
+AND ($3::text='' OR username ILIKE '%'||$3::text||'%' OR display_name ILIKE '%'||$3::text||'%')
 `
 
 type CountUsersParams struct {
 	AllDepartments bool     `json:"all_departments"`
 	DepartmentIds  []string `json:"department_ids"`
+	Search         string   `json:"search"`
 }
 
 func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUsers, arg.AllDepartments, arg.DepartmentIds)
+	row := q.db.QueryRow(ctx, countUsers, arg.AllDepartments, arg.DepartmentIds, arg.Search)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -48,7 +50,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash string) error {
 }
 
 const expandDepartment = `-- name: ExpandDepartment :many
-SELECT descendant_id::text FROM department_closure WHERE ancestor_id = $1::uuid
+SELECT c.descendant_id::text FROM department_closure c JOIN departments d ON d.id=c.descendant_id WHERE c.ancestor_id = $1::uuid AND d.deleted_at IS NULL
 `
 
 func (q *Queries) ExpandDepartment(ctx context.Context, dollar_1 string) ([]string, error) {
@@ -59,11 +61,11 @@ func (q *Queries) ExpandDepartment(ctx context.Context, dollar_1 string) ([]stri
 	defer rows.Close()
 	items := []string{}
 	for rows.Next() {
-		var descendant_id string
-		if err := rows.Scan(&descendant_id); err != nil {
+		var c_descendant_id string
+		if err := rows.Scan(&c_descendant_id); err != nil {
 			return nil, err
 		}
-		items = append(items, descendant_id)
+		items = append(items, c_descendant_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -73,7 +75,7 @@ func (q *Queries) ExpandDepartment(ctx context.Context, dollar_1 string) ([]stri
 
 const findLogin = `-- name: FindLogin :one
 SELECT id::text, username, display_name, department_id::text, password_hash, active, auth_version
-FROM users WHERE username = $1
+FROM users WHERE username = $1 AND deleted_at IS NULL
 `
 
 type FindLoginRow struct {
@@ -104,7 +106,7 @@ func (q *Queries) FindLogin(ctx context.Context, username string) (FindLoginRow,
 const findSession = `-- name: FindSession :one
 SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, s.csrf_token
 FROM sessions s JOIN users u ON u.id = s.user_id
-WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active AND s.auth_version = u.auth_version
+WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active AND u.deleted_at IS NULL AND s.auth_version = u.auth_version
 `
 
 type FindSessionRow struct {
@@ -211,8 +213,8 @@ const listBindings = `-- name: ListBindings :many
 SELECT r.code, rp.permission, b.scope_kind, COALESCE(b.department_id::text, '')::text AS department_id
 FROM role_bindings b JOIN roles r ON r.id = b.role_id
 JOIN role_permissions rp ON rp.role_id = r.id
-JOIN users principal ON principal.id = b.user_id
-WHERE b.user_id = $1::uuid AND principal.active AND (b.expires_at IS NULL OR b.expires_at > now())
+JOIN users principal ON principal.id = $1::uuid
+WHERE (b.user_id=principal.id OR b.group_id IN (SELECT group_id FROM group_members WHERE user_id=principal.id) OR b.subject_department_id=principal.department_id) AND principal.active AND principal.deleted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > now())
 `
 
 type ListBindingsRow struct {
@@ -222,8 +224,8 @@ type ListBindingsRow struct {
 	DepartmentID string `json:"department_id"`
 }
 
-func (q *Queries) ListBindings(ctx context.Context, dollar_1 string) ([]ListBindingsRow, error) {
-	rows, err := q.db.Query(ctx, listBindings, dollar_1)
+func (q *Queries) ListBindings(ctx context.Context, userID string) ([]ListBindingsRow, error) {
+	rows, err := q.db.Query(ctx, listBindings, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -248,8 +250,8 @@ func (q *Queries) ListBindings(ctx context.Context, dollar_1 string) ([]ListBind
 }
 
 const listDepartments = `-- name: ListDepartments :many
-SELECT id::text, name, COALESCE(parent_id::text, '')::text AS parent_id
-FROM departments WHERE $1::boolean OR id::text = ANY($2::text[])
+SELECT id::text, name, COALESCE(parent_id::text, '')::text AS parent_id, version
+FROM departments WHERE deleted_at IS NULL AND ($1::boolean OR id::text = ANY($2::text[]))
 ORDER BY name, id
 `
 
@@ -262,6 +264,7 @@ type ListDepartmentsRow struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	ParentID string `json:"parent_id"`
+	Version  int32  `json:"version"`
 }
 
 func (q *Queries) ListDepartments(ctx context.Context, arg ListDepartmentsParams) ([]ListDepartmentsRow, error) {
@@ -273,7 +276,12 @@ func (q *Queries) ListDepartments(ctx context.Context, arg ListDepartmentsParams
 	items := []ListDepartmentsRow{}
 	for rows.Next() {
 		var i ListDepartmentsRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.ParentID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ParentID,
+			&i.Version,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -285,7 +293,7 @@ func (q *Queries) ListDepartments(ctx context.Context, arg ListDepartmentsParams
 }
 
 const listRoles = `-- name: ListRoles :many
-SELECT r.id::text AS id, r.code, r.name, COALESCE(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}')::text[] AS permissions
+SELECT r.id::text AS id, r.code, r.name, r.version, r.builtin, COALESCE(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}')::text[] AS permissions
 FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id GROUP BY r.id ORDER BY r.code
 `
 
@@ -293,6 +301,8 @@ type ListRolesRow struct {
 	ID          string   `json:"id"`
 	Code        string   `json:"code"`
 	Name        string   `json:"name"`
+	Version     int32    `json:"version"`
+	Builtin     bool     `json:"builtin"`
 	Permissions []string `json:"permissions"`
 }
 
@@ -309,6 +319,8 @@ func (q *Queries) ListRoles(ctx context.Context) ([]ListRolesRow, error) {
 			&i.ID,
 			&i.Code,
 			&i.Name,
+			&i.Version,
+			&i.Builtin,
 			&i.Permissions,
 		); err != nil {
 			return nil, err
@@ -322,9 +334,10 @@ func (q *Queries) ListRoles(ctx context.Context) ([]ListRolesRow, error) {
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active
+SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active, u.version
 FROM users u JOIN departments d ON d.id = u.department_id
-WHERE $3::boolean OR u.department_id::text = ANY($4::text[])
+WHERE u.deleted_at IS NULL AND ($3::boolean OR u.department_id::text = ANY($4::text[]))
+AND ($5::text='' OR u.username ILIKE '%'||$5::text||'%' OR u.display_name ILIKE '%'||$5::text||'%')
 ORDER BY u.created_at, u.id LIMIT $1 OFFSET $2
 `
 
@@ -333,6 +346,7 @@ type ListUsersParams struct {
 	Offset         int32    `json:"offset"`
 	AllDepartments bool     `json:"all_departments"`
 	DepartmentIds  []string `json:"department_ids"`
+	Search         string   `json:"search"`
 }
 
 type ListUsersRow struct {
@@ -342,6 +356,7 @@ type ListUsersRow struct {
 	DepartmentID   string `json:"department_id"`
 	DepartmentName string `json:"department_name"`
 	Active         bool   `json:"active"`
+	Version        int32  `json:"version"`
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
@@ -350,6 +365,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 		arg.Offset,
 		arg.AllDepartments,
 		arg.DepartmentIds,
+		arg.Search,
 	)
 	if err != nil {
 		return nil, err
@@ -365,6 +381,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.DepartmentID,
 			&i.DepartmentName,
 			&i.Active,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}

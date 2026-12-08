@@ -47,6 +47,22 @@ describe('API security boundary', () => {
     expect(expired).toHaveBeenCalledOnce()
   })
 
+  it.each(['PUT', 'DELETE'])(
+    'protects %s requests and preserves version preconditions',
+    async (method) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(new Response(null, { status: 204 }))
+      vi.stubGlobal('fetch', fetchMock)
+      configureSession('csrf-update')
+      await request('/users/user-id', { method, headers: { 'If-Match': '3' } })
+      const options = fetchMock.mock.calls[0]?.[1]
+      expect(options.headers.get('X-CSRF-Token')).toBe('csrf-update')
+      expect(options.headers.get('If-Match')).toBe('3')
+      expect(options.credentials).toBe('same-origin')
+    },
+  )
+
   it('rejects plaintext and external API paths before sending credentials', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

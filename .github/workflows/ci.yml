@@ -14,6 +14,7 @@ jobs:
           node-version: '26.7.0'
       - run: make deploy
       - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/smoke.mjs
+      - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/management-smoke.mjs
       - if: always()
         run: if [ -f .env ]; then make stop; fi
   backend:
