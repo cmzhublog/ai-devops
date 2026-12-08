@@ -13,11 +13,17 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/cmzhublog/ai-devops/backend/internal/audit"
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
+	"github.com/cmzhublog/ai-devops/backend/internal/cmdb"
 	"github.com/cmzhublog/ai-devops/backend/internal/identity"
+	"github.com/cmzhublog/ai-devops/backend/internal/integrations/cloudsync"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/apperror"
+	"github.com/cmzhublog/ai-devops/backend/internal/projects"
+	"github.com/cmzhublog/ai-devops/backend/internal/workflow"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const cookieName = "__Host-ai_devops"
@@ -25,6 +31,11 @@ const cookieName = "__Host-ai_devops"
 type sessionKey struct{}
 
 type Handler struct {
+	cloud         *cloudsync.Service
+	workflow      *workflow.Service
+	assets        *cmdb.Service
+	projects      *projects.Service
+	audits        *audit.Service
 	identity      *identity.Service
 	authorization *authorization.Service
 	log           *slog.Logger
@@ -32,8 +43,8 @@ type Handler struct {
 	loginSlots    chan struct{}
 }
 
-func NewRouter(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger) *gin.Engine {
-	return newRouter(&Handler{identity: service, authorization: auth, log: log, origins: originSet(origins)})
+func NewRouter(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger, pool *pgxpool.Pool) *gin.Engine {
+	return newRouter(&Handler{cloud: cloudsync.NewService(pool), workflow: workflow.NewService(pool), assets: cmdb.NewService(pool), projects: projects.NewService(pool), audits: audit.NewService(pool), identity: service, authorization: auth, log: log, origins: originSet(origins)})
 }
 
 func newRouter(h *Handler) *gin.Engine {
@@ -59,6 +70,11 @@ func newRouter(h *Handler) *gin.Engine {
 	secured.POST("/users", h.createUser)
 	secured.GET("/roles", h.roles)
 	h.registerManagement(secured)
+	if h.assets != nil {
+		h.registerAssets(secured)
+		h.registerWorkflow(secured)
+		h.registerCloud(secured)
+	}
 	return r
 }
 

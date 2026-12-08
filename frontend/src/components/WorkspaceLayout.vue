@@ -49,6 +49,78 @@ const entries = computed(() =>
       icon: SafetyOutlined,
       visible: props.capabilities.includes('iam.role.read'),
     },
+    {
+      path: '/projects',
+      title: '项目管理',
+      icon: ApartmentOutlined,
+      visible: props.capabilities.includes('project.read'),
+    },
+    {
+      path: '/assets',
+      title: '资产中心',
+      icon: DatabaseOutlined,
+      visible: props.capabilities.includes('cmdb.asset.read'),
+    },
+    {
+      path: '/asset-types',
+      title: '资产模型',
+      icon: DatabaseOutlined,
+      visible: props.capabilities.includes('cmdb.type.read'),
+    },
+    {
+      path: '/asset-groups',
+      title: '资产属组',
+      icon: DatabaseOutlined,
+      visible: props.capabilities.includes('cmdb.group.read'),
+    },
+    {
+      path: '/asset-relations',
+      title: '资产关系',
+      icon: NodeIndexOutlined,
+      visible: props.capabilities.includes('cmdb.relation.read'),
+    },
+    {
+      path: '/ip-addresses',
+      title: 'IP 地址',
+      icon: DatabaseOutlined,
+      visible: props.capabilities.includes('cmdb.ip.read'),
+    },
+    {
+      path: '/requests',
+      title: '申请与交付',
+      icon: NodeIndexOutlined,
+      visible: props.capabilities.includes('request.read'),
+    },
+    {
+      path: '/workflow-templates',
+      title: '审批模板',
+      icon: NodeIndexOutlined,
+      visible: props.capabilities.includes('workflow.template.read'),
+    },
+    {
+      path: '/notifications',
+      title: '站内通知',
+      icon: TeamOutlined,
+      visible: props.capabilities.includes('notification.read'),
+    },
+    {
+      path: '/audit',
+      title: '操作审计',
+      icon: SafetyOutlined,
+      visible: props.capabilities.includes('audit.read'),
+    },
+    {
+      path: '/cloud-accounts',
+      title: '云账号',
+      icon: DatabaseOutlined,
+      visible: props.capabilities.includes('cloud.account.read'),
+    },
+    {
+      path: '/cloud-jobs',
+      title: '云同步与差异',
+      icon: DatabaseOutlined,
+      visible: props.capabilities.includes('cloud.sync.read'),
+    },
   ].filter((item) => item.visible),
 )
 </script>
@@ -70,13 +142,6 @@ const entries = computed(() =>
         >
           <component :is="entry.icon" /><span>{{ entry.title }}</span>
         </RouterLink>
-        <p class="nav-caption roadmap-caption">后续模块</p>
-        <div class="nav-entry unavailable">
-          <DatabaseOutlined /><span>资产中心</span><small>待建设</small>
-        </div>
-        <div class="nav-entry unavailable">
-          <NodeIndexOutlined /><span>审批交付</span><small>待建设</small>
-        </div>
       </nav>
       <div class="sidebar-note">
         <span class="status-dot"></span>已建立加密连接<small

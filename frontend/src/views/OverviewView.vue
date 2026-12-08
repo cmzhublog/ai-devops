@@ -44,7 +44,7 @@ const sections = computed(() =>
       path: '/roles',
       action: 'iam.role.read',
       icon: SafetyOutlined,
-      description: '查看操作权限定义',
+      description: '维护角色及操作权限',
     },
   ].filter((section) => props.capabilities.includes(section.action)),
 )
@@ -90,7 +90,7 @@ onMounted(load)
       <div>
         <p class="section-context">工作台</p>
         <h1>{{ user.display_name }}，欢迎回来</h1>
-        <p class="muted">从组织和权限开始，维护团队的运维协作基础。</p>
+        <p class="muted">连接团队、资产与审批，追踪资源的完整交付过程。</p>
       </div>
       <span class="date-label">{{
         new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long' }).format(
@@ -153,10 +153,12 @@ onMounted(load)
         <div class="surface-heading"><h2>能力建设进度</h2></div>
         <ol>
           <li class="current">
-            <strong>组织与权限基础</strong><span>用户、部门及角色查询</span>
+            <strong>组织与权限基础</strong
+            ><span>用户、部门、角色、属组与授权治理</span>
           </li>
           <li>
-            <strong>统一资产管理</strong><span>资产模型、属组与云资源同步</span>
+            <strong>统一资产管理</strong
+            ><span>模型版本、资产、IPAM、关系与回收站</span>
           </li>
           <li>
             <strong>审批与交付</strong><span>逐级审批、运维处理与开发验收</span>

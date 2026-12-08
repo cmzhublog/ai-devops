@@ -9,8 +9,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cmzhublog/ai-devops/backend/internal/integrations/cloudsync"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/config"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
+	"github.com/cmzhublog/ai-devops/backend/internal/plugins/aliyun"
+	"github.com/cmzhublog/ai-devops/backend/internal/workflow"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,8 +25,7 @@ func main() {
 	}
 }
 
-// This first worker only removes expired authentication data. Persistent jobs
-// and Outbox delivery are introduced with the asset and workflow modules.
+// Maintenance and database-only Outbox delivery resume from persisted state.
 func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -37,13 +39,20 @@ func run(log *slog.Logger) error {
 	}
 	defer pool.Close()
 	q := dbgen.New(pool)
-	ticker := time.NewTicker(time.Minute)
+	cloudRegistry := aliyun.Registry(os.Getenv("CLOUD_CREDENTIALS_DIR"))
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
-		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		attempt, cancel := context.WithTimeout(ctx, 50*time.Second)
 		err := q.PruneExpiredSessions(attempt)
 		if err == nil {
 			err = q.PruneExpiredLimits(attempt)
+		}
+		if err == nil {
+			err = workflow.ProcessNotifications(attempt, pool)
+		}
+		if err == nil {
+			err = cloudsync.ProcessOne(attempt, pool, cloudRegistry)
 		}
 		cancel()
 		if err != nil && ctx.Err() == nil {

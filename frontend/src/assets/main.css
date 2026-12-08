@@ -668,3 +668,47 @@ a.nav-entry:hover {
   color: #b83434;
   font-size: 12px;
 }
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+.json-preview {
+  max-height: 360px;
+  overflow: auto;
+  padding: 16px;
+  background: #f5f7fa;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.workflow-step {
+  border: 1px solid #e5e9ef;
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+}
+@media (min-width: 721px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+  .sidebar nav {
+    overflow-y: auto;
+    min-height: 0;
+    flex: 1;
+  }
+  .sidebar .brand {
+    margin-bottom: 24px;
+  }
+  .sidebar-note {
+    padding-top: 20px;
+  }
+}

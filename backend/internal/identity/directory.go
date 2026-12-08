@@ -25,7 +25,7 @@ func (s *Service) UserDetail(ctx context.Context, actor, id string) (UserRecord,
 	if !scope.Contains(r.DepartmentID) {
 		return UserRecord{}, apperror.ErrForbidden
 	}
-	return UserRecord{User: User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DepartmentID: r.DepartmentID}, DepartmentName: r.DepartmentName, Active: r.Active, Version: r.Version}, nil
+	return UserRecord{User: User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DepartmentID: r.DepartmentID}, DepartmentName: r.DepartmentName, IdentitySource: r.IdentitySource, Active: r.Active, Version: r.Version}, nil
 }
 func (s *Service) UpdateUser(ctx context.Context, actor, requestID, id string, input UpdateUserInput) error {
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
@@ -47,6 +47,13 @@ func (s *Service) UpdateUser(ctx context.Context, actor, requestID, id string, i
 		u, err := q.FindManagedUser(ctx, id)
 		if err != nil {
 			return err
+		}
+		sourceInfo, err := q.FindUserSource(ctx, id)
+		if err != nil {
+			return err
+		}
+		if sourceInfo.IdentitySource == "ldap" && input.Password != "" {
+			return apperror.ErrProtected
 		}
 		if !scope.Contains(u.DepartmentID) || !scope.Contains(input.DepartmentID) {
 			return apperror.ErrForbidden

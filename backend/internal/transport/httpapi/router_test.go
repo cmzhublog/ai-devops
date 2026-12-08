@@ -30,7 +30,7 @@ func TestHTTPSCookieCSRFCORSAndRevocation(t *testing.T) {
 	if err := service.Bootstrap(ctx, password); err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(service, auth, []string{"https://console.example"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	router := NewRouter(service, auth, []string{"https://console.example"}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool)
 	plain := httptest.NewRecorder()
 	router.ServeHTTP(plain, httptest.NewRequest("GET", "http://localhost/api/v1/health", nil))
 	if plain.Code != 403 {

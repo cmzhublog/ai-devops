@@ -10,6 +10,8 @@ import (
 )
 
 func (h *Handler) registerManagement(routes *gin.RouterGroup) {
+	routes.POST("/directory/users", h.createDirectoryUser)
+	routes.GET("/directory/status", h.directoryStatus)
 	routes.GET("/users/:id", h.userDetail)
 	routes.PUT("/users/:id", h.updateUser)
 	routes.DELETE("/users/:id", h.deleteUser)
@@ -196,4 +198,20 @@ func (h *Handler) saved(c *gin.Context, id string, err error) {
 		status = 201
 	}
 	c.JSON(status, gin.H{"id": id})
+}
+
+func (h *Handler) createDirectoryUser(c *gin.Context) {
+	var input identity.DirectoryUserInput
+	if !h.decode(c, &input) {
+		return
+	}
+	item, err := h.identity.CreateDirectoryUser(c.Request.Context(), actor(c), requestID(c), input)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(201, item)
+}
+func (h *Handler) directoryStatus(c *gin.Context) {
+	c.JSON(200, gin.H{"enabled": h.identity.DirectoryEnabled()})
 }

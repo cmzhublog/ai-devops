@@ -1,0 +1,23 @@
+# Optional: enable only after the directory administrator provides these files.
+services:
+  api:
+    environment:
+      LDAP_CONFIG_FILE: /run/secrets/ldap_config
+    secrets:
+      - database_url
+      - database_ca
+      - ldap_config
+      - ldap_password
+      - ldap_ca
+    networks:
+      - data
+      - directory-egress
+networks:
+  directory-egress: {}
+secrets:
+  ldap_config:
+    file: ${LDAP_CONFIG_PATH:?Set a private LDAP configuration file path}
+  ldap_password:
+    file: ${LDAP_PASSWORD_PATH:?Set a private LDAP bind password file path}
+  ldap_ca:
+    file: ${LDAP_CA_PATH:?Set the trusted directory CA file path}

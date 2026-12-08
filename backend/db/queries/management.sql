@@ -1,5 +1,5 @@
 -- name: FindManagedUser :one
-SELECT u.id::text AS id,u.username,u.display_name,u.department_id::text AS department_id,d.name AS department_name,u.active,u.version
+SELECT u.id::text AS id,u.username,u.display_name,u.department_id::text AS department_id,d.name AS department_name,u.active,u.version,u.identity_source
 FROM users u JOIN departments d ON d.id=u.department_id WHERE u.id=sqlc.arg(id)::uuid AND u.deleted_at IS NULL;
 
 -- name: UpdateManagedUser :one
@@ -37,7 +37,11 @@ WITH RECURSIVE tree AS (
 -- name: DepartmentReferenceCount :one
 SELECT (SELECT count(*) FROM departments WHERE parent_id=sqlc.arg(id)::uuid AND deleted_at IS NULL)
 +(SELECT count(*) FROM users WHERE department_id=sqlc.arg(id)::uuid AND deleted_at IS NULL)
-+(SELECT count(*) FROM role_bindings WHERE department_id=sqlc.arg(id)::uuid OR subject_department_id=sqlc.arg(id)::uuid) AS count;
++(SELECT count(*) FROM role_bindings WHERE department_id=sqlc.arg(id)::uuid OR subject_department_id=sqlc.arg(id)::uuid)+(SELECT count(*) FROM assets WHERE department_id=sqlc.arg(id)::uuid AND deleted_at IS NULL)
++(SELECT count(*) FROM projects WHERE department_id=sqlc.arg(id)::uuid)
++(SELECT count(*) FROM asset_groups WHERE department_id=sqlc.arg(id)::uuid)
++(SELECT count(*) FROM ip_addresses WHERE department_id=sqlc.arg(id)::uuid)+(SELECT count(*) FROM requests WHERE department_id=sqlc.arg(id)::uuid)
++(SELECT count(*) FROM workflow_template_versions WHERE department_id=sqlc.arg(id)::uuid)+(SELECT count(*) FROM cloud_accounts WHERE department_id=sqlc.arg(id)::uuid) AS count;
 
 -- name: SoftDeleteDepartment :one
 UPDATE departments SET deleted_at=now(),version=version+1 WHERE id=sqlc.arg(id)::uuid AND version=sqlc.arg(version) AND deleted_at IS NULL RETURNING version;
@@ -132,7 +136,7 @@ WHERE b.role_id=sqlc.arg(id)::uuid;
 SELECT count(DISTINCT u.id) FROM users u JOIN role_bindings b ON
  (b.user_id=u.id OR b.subject_department_id=u.department_id OR b.group_id IN(SELECT group_id FROM group_members WHERE user_id=u.id))
 JOIN roles r ON r.id=b.role_id
-WHERE u.active AND u.deleted_at IS NULL AND r.code='platform_admin' AND r.builtin AND b.scope_kind='all' AND b.expires_at IS NULL;
+WHERE u.active AND u.deleted_at IS NULL AND u.identity_source='local' AND r.code='platform_admin' AND r.builtin AND b.scope_kind='all' AND b.expires_at IS NULL;
 
 -- name: LockIdentityManagement :exec
 SELECT pg_advisory_xact_lock(41800729);

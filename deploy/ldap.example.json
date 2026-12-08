@@ -1,0 +1,10 @@
+{
+  "url": "ldaps://directory.example.com:636",
+  "base_dn": "dc=example,dc=com",
+  "bind_dn": "cn=devops-reader,ou=services,dc=example,dc=com",
+  "password_file": "/run/secrets/ldap_password",
+  "ca_file": "/run/secrets/ldap_ca",
+  "username_attribute": "uid",
+  "subject_attribute": "entryUUID",
+  "display_attribute": "cn"
+}

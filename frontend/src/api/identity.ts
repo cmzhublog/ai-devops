@@ -106,3 +106,11 @@ export const deleteGroup = (item: Group) =>
   remove(`/groups/${item.id}`, item.version)
 export const deleteBinding = (item: Binding) =>
   remove(`/role-bindings/${item.id}`, item.version)
+
+export const directoryStatus = () =>
+  request<{ enabled: boolean }>('/directory/status')
+export const createDirectoryUser = (username: string, department_id: string) =>
+  request<User>('/directory/users', {
+    method: 'POST',
+    body: JSON.stringify({ username, department_id }),
+  })

@@ -1,0 +1,129 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
+	"github.com/cmzhublog/ai-devops/backend/internal/cmdb"
+	"github.com/cmzhublog/ai-devops/backend/internal/identity"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/testdb"
+	"github.com/cmzhublog/ai-devops/backend/internal/workflow"
+	"github.com/google/uuid"
+)
+
+func TestBusinessHTTPSContracts(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Open(t)
+	auth := authorization.NewService(dbgen.New(pool))
+	iam, err := identity.NewService(pool, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password := uuid.NewString()
+	if err := iam.Bootstrap(ctx, password); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(NewRouter(iam, auth, []string{"https://console.example"}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool))
+	defer server.Close()
+	client := server.Client()
+	cookie := ""
+	csrf := ""
+	call := func(method, path string, input any, status int, version string) map[string]json.RawMessage {
+		t.Helper()
+		var payload []byte
+		if input != nil {
+			var err error
+			payload, err = json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		req, err := http.NewRequest(method, server.URL+"/api/v1"+path, bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", "https://console.example")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Requested-With", "ai-devops")
+		req.Header.Set("X-CSRF-Token", csrf)
+		req.Header.Set("Cookie", cookie)
+		if version != "" {
+			req.Header.Set("If-Match", version)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode != status {
+			t.Fatalf("%s %s expected %d, got %d", method, path, status, res.StatusCode)
+		}
+		if path == "/auth/login" {
+			for _, c := range res.Cookies() {
+				if c.Name == cookieName {
+					cookie = c.Name + "=" + c.Value
+				}
+			}
+		}
+		result := map[string]json.RawMessage{}
+		if status != 204 {
+			if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return result
+	}
+	field := func(row map[string]json.RawMessage, name string) string {
+		t.Helper()
+		var result string
+		if err := json.Unmarshal(row[name], &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	login := call("POST", "/auth/login", identity.LoginInput{Username: "admin", Password: password}, 200, "")
+	csrf = field(login, "csrf_token")
+	var user identity.User
+	if err := json.Unmarshal(login["user"], &user); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/asset-types", "/assets", "/asset-groups", "/asset-relation-types", "/ip-addresses", "/projects", "/workflow-templates", "/requests", "/notifications", "/cloud/accounts", "/cloud/jobs", "/directory/status", "/audit-events"} {
+		call("GET", path, nil, 200, "")
+	}
+	group := field(call("POST", "/groups", identity.GroupInput{Code: "http-ops", Name: "运维支持", MemberIDs: []string{}}, 201, ""), "id")
+	project := field(call("POST", "/projects", map[string]any{"code": "http-project", "name": "HTTPS 项目", "department_id": user.DepartmentID, "owner_id": user.ID, "support_group_id": group, "environment": "development", "archived": false}, 201, ""), "id")
+	input := cmdb.AssetInput{Code: "http-ecs", Name: "HTTPS 云资源", TypeVersionID: "00000000-0000-4001-8000-000000000001", DepartmentID: user.DepartmentID, ProjectID: project, Environment: "development", Status: "registered", Description: "契约验证", Metadata: map[string]any{}, Attributes: map[string]any{"instance_id": "i-https"}, Reason: "登记"}
+	asset := field(call("POST", "/assets", input, 201, ""), "id")
+	input.Name = "已编辑"
+	input.Version = 1
+	call("PUT", "/assets/"+asset, input, 200, "")
+	call("GET", "/assets/"+asset+"/history", nil, 200, "")
+	call("DELETE", "/assets/"+asset, map[string]any{"reason": "回收站验证", "version": 2}, 204, "2")
+	call("POST", "/assets/"+asset+"/restore", map[string]any{"reason": "恢复验证", "version": 3}, 204, "")
+	template := workflow.TemplateInput{Code: "http-template", Name: "HTTPS 流程", Kind: "resource", DepartmentID: user.DepartmentID, ProjectID: project, Environment: "development", Priority: 1, Definition: workflow.Definition{Nodes: []workflow.Node{{Name: "审批", Kind: "approval", Mode: "all", GroupID: group, TimeoutHours: 24}, {Name: "执行", Kind: "execution", Mode: "any", GroupID: "project_support", TimeoutHours: 24}, {Name: "验收", Kind: "acceptance", Mode: "any", GroupID: "applicant", TimeoutHours: 24}}}}
+	call("POST", "/workflow-templates", template, 201, "")
+	request := field(call("POST", "/requests", workflow.Draft{Title: "HTTPS 申请", Kind: "resource", ProjectID: project, Form: workflow.Form{Background: "业务验证", Quantity: 1, AcceptanceCriteria: "可运行"}}, 201, ""), "id")
+	submit := workflow.Command{Version: 1, Key: uuid.NewString()}
+	call("POST", "/requests/"+request+"/commands/submit", submit, 200, "")
+	detail := call("GET", "/requests/"+request, nil, 200, "")
+	var blocked []workflow.BlockedNode
+	if err := json.Unmarshal(detail["blocked_nodes"], &blocked); err != nil || len(blocked) != 1 {
+		t.Fatal("empty candidate node must block", err)
+	}
+	cancel := workflow.Command{Version: 2, Key: uuid.NewString(), Comment: "契约验证结束"}
+	call("POST", "/requests/"+request+"/commands/cancel", cancel, 200, "")
+	replay := call("POST", "/requests/"+request+"/commands/cancel", cancel, 200, "")
+	var replayed bool
+	if err := json.Unmarshal(replay["replayed"], &replayed); err != nil || !replayed {
+		t.Fatal("HTTP command replay not recognized", err)
+	}
+	call("POST", "/directory/users", identity.DirectoryUserInput{Username: "not-configured", DepartmentID: user.DepartmentID}, 409, "")
+}

@@ -91,3 +91,17 @@ SMOKE_ORIGIN=https://localhost:9443 node scripts/management-smoke.mjs
 已验证网关登录、Cookie 与 CSRF、权限列表及退出，另有 Go 测试覆盖伪造转发头拒绝、Unix 连接信任、Socket 路径保护与原有权限隔离。Nginx 的网关及前端健康检查验证配置可加载，真实路由可用性由 smoke 检查确认。
 
 当前样式 CSP 为兼容 Ant Design Vue 运行时样式保留 style-src unsafe-inline；脚本不允许 unsafe-inline 或 unsafe-eval。生产确认全站 HTTPS、证书续期及子域兼容后再启用 HSTS，localhost 不设置长期 HSTS。
+
+## 外部接入与业务配置
+
+资产、项目、审批、站内通知和审计会随基础 Compose 启动。迁移 00003–00006 增加业务数据和内置管理员权限；已有数据库通过 make deploy 增量升级，不清空数据。上线前备份，旧 API 进程停止后再执行迁移和启动新版本。
+
+LDAP 与阿里云默认不启用；使用额外覆盖文件提供只读秘密挂载与专用外部网络，见 [集成说明](integrations.md)。业务管理员的配置步骤见 [操作指南](usage-v1.md)。网站证书仍只放在网关，LDAP CA 与云凭据属于独立信任及秘密边界。
+
+新增资产生命周期的网关 smoke：
+
+```bash
+SMOKE_ORIGIN=https://localhost:9443 node scripts/assets-smoke.mjs
+```
+
+该检查只创建本轮测试资产和 IP，验证编辑、历史、回收、恢复及清理；软删除资产及审计历史保留，测试后不遗留活动资产和 IP。

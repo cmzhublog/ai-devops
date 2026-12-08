@@ -17,6 +17,7 @@ import (
 	migrations "github.com/cmzhublog/ai-devops/backend/db"
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
 	"github.com/cmzhublog/ai-devops/backend/internal/identity"
+	"github.com/cmzhublog/ai-devops/backend/internal/integrations/ldapdirectory"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/config"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
 	"github.com/cmzhublog/ai-devops/backend/internal/transport/httpapi"
@@ -102,13 +103,20 @@ func run(log *slog.Logger) error {
 		log.Info("administrator initialization checked", "username", "admin")
 		return nil
 	}
+	if path := os.Getenv("LDAP_CONFIG_FILE"); path != "" {
+		directory, err := ldapdirectory.Load(path)
+		if err != nil {
+			return err
+		}
+		service.SetDirectory(directory)
+	}
 	if command != "serve" {
 		return fmt.Errorf("unknown command: %s", command)
 	}
 	if cfg.UnixSocket == "" && (cfg.Certificate == "" || cfg.PrivateKey == "") {
 		return errors.New("TLS_CERT_FILE and TLS_KEY_FILE are required; plaintext serving is disabled")
 	}
-	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouter(service, auth, cfg.Origins, log), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
+	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouter(service, auth, cfg.Origins, log, pool), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
 	serverErr := make(chan error, 1)
 	if cfg.UnixSocket != "" {
 		listener, err := httpapi.ListenGatewaySocket(cfg.UnixSocket)

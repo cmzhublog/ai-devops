@@ -32,6 +32,7 @@ type Service struct {
 	queries       *dbgen.Queries
 	authorization *authorization.Service
 	dummyHash     []byte
+	directory     Directory
 }
 
 func NewService(pool *pgxpool.Pool, auth *authorization.Service) (*Service, error) {
@@ -69,12 +70,26 @@ func (s *Service) Login(ctx context.Context, input LoginInput, source, requestID
 	if err != nil {
 		return "", Session{}, fmt.Errorf("find login account: %w", err)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil || !user.Active {
+	sourceInfo, err := s.queries.FindUserSource(ctx, user.ID)
+	if err != nil {
+		return "", Session{}, err
+	}
+	if !user.Active {
+		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(input.Password))
+		return "", Session{}, apperror.ErrUnauthorized
+	}
+	lifetime := SessionLifetime
+	if sourceInfo.IdentitySource == "ldap" {
+		if s.directory == nil || s.directory.Authenticate(ctx, input.Username, input.Password, sourceInfo.DirectorySubject) != nil {
+			return "", Session{}, apperror.ErrUnauthorized
+		}
+		lifetime = 15 * time.Minute
+	} else if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil {
 		return "", Session{}, apperror.ErrUnauthorized
 	}
 	token, csrf := randomToken(), randomToken()
 	err = s.withinTx(ctx, func(q *dbgen.Queries) error {
-		if err := q.InsertSession(ctx, dbgen.InsertSessionParams{TokenHash: tokenHash(token), UserID: user.ID, CSRFToken: csrf, AuthVersion: user.AuthVersion, ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(SessionLifetime), Valid: true}}); err != nil {
+		if err := q.InsertSession(ctx, dbgen.InsertSessionParams{TokenHash: tokenHash(token), UserID: user.ID, CSRFToken: csrf, AuthVersion: user.AuthVersion, ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(lifetime), Valid: true}}); err != nil {
 			return err
 		}
 		return q.RecordAudit(ctx, dbgen.RecordAuditParams{ID: uuid.NewString(), ActorID: user.ID, Action: "identity.login", ObjectID: user.ID, RequestID: requestID})
@@ -135,6 +150,7 @@ type Department struct {
 }
 type UserRecord struct {
 	User
+	IdentitySource string `json:"identity_source"`
 	DepartmentName string `json:"department_name"`
 	Active         bool   `json:"active"`
 	Version        int32  `json:"version"`
@@ -186,7 +202,7 @@ func (s *Service) SearchUsers(ctx context.Context, actor string, page, pageSize 
 	}
 	items := []UserRecord{}
 	for _, r := range rows {
-		items = append(items, UserRecord{User: User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DepartmentID: r.DepartmentID}, DepartmentName: r.DepartmentName, Active: r.Active, Version: r.Version})
+		items = append(items, UserRecord{User: User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DepartmentID: r.DepartmentID}, DepartmentName: r.DepartmentName, IdentitySource: r.IdentitySource, Active: r.Active, Version: r.Version})
 	}
 	return items, total, nil
 }
@@ -321,7 +337,9 @@ func classifyWrite(err error) error {
 		switch pgerr.Code {
 		case "23505":
 			return apperror.ErrConflict
-		case "23503", "23514", "22P02":
+		case "23503":
+			return apperror.ErrProtected
+		case "23514", "22P02":
 			return apperror.ErrInvalid
 		}
 	}

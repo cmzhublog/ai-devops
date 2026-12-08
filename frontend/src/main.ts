@@ -37,6 +37,66 @@ const router = createRouter({
       component: () => import('./views/BindingsView.vue'),
       meta: { title: '授权管理' },
     },
+    {
+      path: '/assets',
+      component: () => import('./views/AssetsView.vue'),
+      meta: { title: '资产中心' },
+    },
+    {
+      path: '/asset-types',
+      component: () => import('./views/AssetTypesView.vue'),
+      meta: { title: '资产模型' },
+    },
+    {
+      path: '/asset-groups',
+      component: () => import('./views/AssetGroupsView.vue'),
+      meta: { title: '资产属组' },
+    },
+    {
+      path: '/asset-relations',
+      component: () => import('./views/AssetRelationsView.vue'),
+      meta: { title: '资产关系' },
+    },
+    {
+      path: '/ip-addresses',
+      component: () => import('./views/IPAddressesView.vue'),
+      meta: { title: 'IP 地址' },
+    },
+    {
+      path: '/projects',
+      component: () => import('./views/ProjectsView.vue'),
+      meta: { title: '项目管理' },
+    },
+    {
+      path: '/audit',
+      component: () => import('./views/AuditView.vue'),
+      meta: { title: '操作审计' },
+    },
+    {
+      path: '/requests',
+      component: () => import('./views/RequestsView.vue'),
+      meta: { title: '申请与交付' },
+    },
+    {
+      path: '/workflow-templates',
+      component: () => import('./views/WorkflowTemplatesView.vue'),
+      meta: { title: '审批模板' },
+    },
+    {
+      path: '/notifications',
+      component: () => import('./views/NotificationsView.vue'),
+      meta: { title: '站内通知' },
+    },
+    {
+      path: '/cloud-accounts',
+      component: () => import('./views/CloudAccountsView.vue'),
+      meta: { title: '云账号' },
+    },
+    {
+      path: '/cloud-jobs',
+      component: () => import('./views/CloudJobsView.vue'),
+      meta: { title: '云同步与差异' },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

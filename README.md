@@ -2,7 +2,7 @@
 
 面向企业内部的组织权限、资产配置管理和审批交付平台。采用 Vue 3 与 TypeScript 前端、Go 后端、PostgreSQL 数据库，前后端独立构建部署，全部浏览器接口经 HTTPS 调用。
 
-已实现基础工程、登录退出、持久化安全会话、用户、部门、角色、用户组和授权绑定的增删改查，以及部门范围 RBAC。完整 V1 仍在开发，具体边界见 [实现状态](docs/implementation-status.md)。
+已实现基础工程、登录退出、持久化安全会话、用户、部门、角色、用户组和授权绑定的增删改查，以及部门范围 RBAC；新增元数据资产、IPAM、关系、项目、审批交付、站内通知、审计查询、LDAPS 和阿里云只读同步。完整 V1 仍在开发，具体边界见 [实现状态](docs/implementation-status.md)。
 
 ## Docker Compose 部署
 
@@ -50,3 +50,5 @@ go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
 - [部署说明](docs/deployment.md)
 
 目标仓库：[cmzhublog/ai-devops](https://github.com/cmzhublog/ai-devops)。
+
+业务配置步骤见 [操作指南](docs/usage-v1.md)，LDAP 与阿里云部署接入见 [集成说明](docs/integrations.md)。外部集成默认禁用，真实环境与生产验收尚未完成。

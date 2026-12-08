@@ -146,6 +146,7 @@ async function save() {
         ><Switch v-model:checked="form.active"
       /></FormItem>
       <FormItem
+        v-if="record?.identity_source !== 'ldap'"
         :label="editing ? '重置密码（留空保持不变）' : '初始密码'"
         name="password"
         :rules="[{ required: !editing, validator: validatePassword }]"

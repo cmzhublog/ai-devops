@@ -21,6 +21,11 @@ e = some(where (p.eft == allow))
 m = r.role == p.role && r.action == p.action`
 
 var Permissions = []string{
+	"cloud.account.read", "cloud.account.manage", "cloud.sync.read", "cloud.sync.run", "cloud.sync.apply",
+	"workflow.template.read", "workflow.template.manage", "request.read", "request.create", "request.update", "request.submit", "workflow.task.approve", "request.fulfillment.execute", "request.delivery.accept", "workflow.manage", "notification.read",
+	"project.read", "project.create", "project.update", "project.delete",
+	"cmdb.type.read", "cmdb.type.manage", "cmdb.asset.read", "cmdb.asset.create", "cmdb.asset.update", "cmdb.asset.delete", "cmdb.asset.restore", "cmdb.asset.export", "cmdb.asset.import",
+	"cmdb.group.read", "cmdb.group.manage", "cmdb.relation.read", "cmdb.relation.manage", "cmdb.ip.read", "cmdb.ip.manage", "audit.read",
 	"iam.user.read", "iam.user.create", "iam.user.update", "iam.user.delete",
 	"iam.department.read", "iam.department.create", "iam.department.update", "iam.department.delete",
 	"iam.role.read", "iam.role.create", "iam.role.update", "iam.role.delete", "iam.permission.read",
@@ -29,7 +34,7 @@ var Permissions = []string{
 }
 
 func IsGlobalAction(action string) bool {
-	return strings.HasPrefix(action, "iam.role.") || strings.HasPrefix(action, "iam.binding.") || strings.HasPrefix(action, "iam.group.") || action == "iam.permission.read"
+	return action == "cloud.account.manage" || strings.HasPrefix(action, "workflow.template.") || action == "workflow.manage" || action == "cmdb.type.manage" || action == "audit.read" || strings.HasPrefix(action, "iam.role.") || strings.HasPrefix(action, "iam.binding.") || strings.HasPrefix(action, "iam.group.") || action == "iam.permission.read"
 }
 
 type Scope struct {

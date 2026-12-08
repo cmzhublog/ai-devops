@@ -130,6 +130,22 @@ func (q *Queries) FindSession(ctx context.Context, tokenHash string) (FindSessio
 	return i, err
 }
 
+const findUserSource = `-- name: FindUserSource :one
+SELECT identity_source,COALESCE(directory_subject,'')::text AS directory_subject FROM users WHERE id=$1::uuid AND deleted_at IS NULL
+`
+
+type FindUserSourceRow struct {
+	IdentitySource   string `json:"identity_source"`
+	DirectorySubject string `json:"directory_subject"`
+}
+
+func (q *Queries) FindUserSource(ctx context.Context, id string) (FindUserSourceRow, error) {
+	row := q.db.QueryRow(ctx, findUserSource, id)
+	var i FindUserSourceRow
+	err := row.Scan(&i.IdentitySource, &i.DirectorySubject)
+	return i, err
+}
+
 const insertDepartment = `-- name: InsertDepartment :exec
 INSERT INTO departments(id, name, parent_id) VALUES($1::uuid, $2, NULLIF($3::text, '')::uuid)
 `
@@ -334,7 +350,7 @@ func (q *Queries) ListRoles(ctx context.Context) ([]ListRolesRow, error) {
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active, u.version
+SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active, u.version, u.identity_source
 FROM users u JOIN departments d ON d.id = u.department_id
 WHERE u.deleted_at IS NULL AND ($3::boolean OR u.department_id::text = ANY($4::text[]))
 AND ($5::text='' OR u.username ILIKE '%'||$5::text||'%' OR u.display_name ILIKE '%'||$5::text||'%')
@@ -357,6 +373,7 @@ type ListUsersRow struct {
 	DepartmentName string `json:"department_name"`
 	Active         bool   `json:"active"`
 	Version        int32  `json:"version"`
+	IdentitySource string `json:"identity_source"`
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
@@ -382,6 +399,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.DepartmentName,
 			&i.Active,
 			&i.Version,
+			&i.IdentitySource,
 		); err != nil {
 			return nil, err
 		}
@@ -431,6 +449,20 @@ func (q *Queries) RecordAudit(ctx context.Context, arg RecordAuditParams) error 
 		arg.ObjectID,
 		arg.RequestID,
 	)
+	return err
+}
+
+const setUserDirectorySource = `-- name: SetUserDirectorySource :exec
+UPDATE users SET identity_source='ldap',directory_subject=NULLIF($1::text,'') WHERE id=$2::uuid
+`
+
+type SetUserDirectorySourceParams struct {
+	Subject string `json:"subject"`
+	ID      string `json:"id"`
+}
+
+func (q *Queries) SetUserDirectorySource(ctx context.Context, arg SetUserDirectorySourceParams) error {
+	_, err := q.db.Exec(ctx, setUserDirectorySource, arg.Subject, arg.ID)
 	return err
 }
 

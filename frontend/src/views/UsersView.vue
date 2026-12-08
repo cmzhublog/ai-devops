@@ -22,6 +22,7 @@ import { useRemoteList } from '../composables/useRemoteList'
 import { useDetails } from '../composables/useDetails'
 import DetailDialog from '../components/DetailDialog.vue'
 import UserFormDialog from '../components/UserFormDialog.vue'
+import DirectoryUserDialog from '../components/DirectoryUserDialog.vue'
 import { confirmDeletion } from '../components/deletion'
 const props = defineProps<{ capabilities: string[] }>()
 const can = (action: string) =>
@@ -30,6 +31,7 @@ const page = shallowRef(1)
 const search = shallowRef('')
 const total = shallowRef(0)
 const departments = shallowRef<Department[]>([])
+const directoryOpen = shallowRef(false)
 const editorOpen = shallowRef(false)
 const editing = shallowRef<UserRecord | null>(null)
 const controller = new AbortController()
@@ -82,6 +84,7 @@ const columns = [
   { title: '用户', key: 'user' },
   { title: '登录账号', dataIndex: 'username' },
   { title: '所属部门', dataIndex: 'department_name' },
+  { title: '身份源', dataIndex: 'identity_source' },
   { title: '状态', key: 'status' },
   { title: '操作', key: 'actions', width: 190 },
 ]
@@ -94,8 +97,13 @@ const columns = [
         <h1>用户管理</h1>
         <p class="muted">管理账号、部门归属和启停状态，历史操作始终可追溯。</p>
       </div>
-      <Button v-if="can('create')" type="primary" @click="edit(null)"
-        ><PlusOutlined />新增用户</Button
+      <Space
+        ><Button v-if="can('create')" @click="directoryOpen = true"
+          >导入 LDAP 用户</Button
+        >
+        <Button v-if="can('create')" type="primary" @click="edit(null)"
+          ><PlusOutlined />新增用户</Button
+        ></Space
       >
     </div>
     <Alert
@@ -175,6 +183,12 @@ const columns = [
     <p class="data-scope-hint">
       当前账号不能删除或停用自身；修改用户会撤销该用户会话。新用户默认没有角色。
     </p>
+    <DirectoryUserDialog
+      :open="directoryOpen"
+      :departments="departments"
+      @close="directoryOpen = false"
+      @saved="reload"
+    />
     <UserFormDialog
       :open="editorOpen"
       :record="editing"

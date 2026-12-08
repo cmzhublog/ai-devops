@@ -30,7 +30,7 @@ FROM departments WHERE deleted_at IS NULL AND (sqlc.arg(all_departments)::boolea
 ORDER BY name, id;
 
 -- name: ListUsers :many
-SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active, u.version
+SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS department_id, d.name AS department_name, u.active, u.version, u.identity_source
 FROM users u JOIN departments d ON d.id = u.department_id
 WHERE u.deleted_at IS NULL AND (sqlc.arg(all_departments)::boolean OR u.department_id::text = ANY(sqlc.arg(department_ids)::text[]))
 AND (sqlc.arg(search)::text='' OR u.username ILIKE '%'||sqlc.arg(search)::text||'%' OR u.display_name ILIKE '%'||sqlc.arg(search)::text||'%')
@@ -73,3 +73,7 @@ DELETE FROM sessions WHERE expires_at < now();
 
 -- name: PruneExpiredLimits :exec
 DELETE FROM rate_limits WHERE reset_at < now() - interval '1 hour';
+-- name: FindUserSource :one
+SELECT identity_source,COALESCE(directory_subject,'')::text AS directory_subject FROM users WHERE id=sqlc.arg(id)::uuid AND deleted_at IS NULL;
+-- name: SetUserDirectorySource :exec
+UPDATE users SET identity_source='ldap',directory_subject=NULLIF(sqlc.arg(subject)::text,'') WHERE id=sqlc.arg(id)::uuid;
