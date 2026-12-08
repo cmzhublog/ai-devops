@@ -3,11 +3,17 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"github.com/cmzhublog/ai-devops/backend/internal/integrations/cloudsync"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/secretbox"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
@@ -31,7 +37,19 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 	if err := iam.Bootstrap(ctx, password); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewTLSServer(NewRouter(iam, auth, []string{"https://console.example"}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool))
+	keyringPath := filepath.Join(t.TempDir(), "cloud-keyring.json")
+	rawKeyring, err := json.Marshal(map[string]any{"active": "http-test", "keys": map[string]string{"http-test": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("h", 32)))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyringPath, rawKeyring, 0600); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := secretbox.Load(keyringPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(NewRouterWithCloudService(iam, auth, []string{"https://console.example"}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, cloudsync.NewServiceWithCredentials(pool, vault)))
 	defer server.Close()
 	client := server.Client()
 	cookie := ""
@@ -111,6 +129,28 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 		t.Fatal("HTTP department user filter ignored", err)
 	}
 	project := field(call("POST", "/projects", map[string]any{"code": "http-project", "name": "HTTPS 项目", "department_id": user.DepartmentID, "owner_id": user.ID, "support_group_id": group, "environment": "development", "archived": false}, 201, ""), "id")
+	cloudInput := cloudsync.AccountInput{Code: "http-cloud", Name: "HTTP 加密凭据", AccessKeyID: "TestAccessKeyID0001", AccessKeySecret: "TestSecret0000000001", DepartmentID: user.DepartmentID, ProjectID: project, Region: "cn-hangzhou", Environment: "development", Enabled: false}
+	cloudID := field(call("POST", "/cloud/accounts", cloudInput, 201, ""), "id")
+	publicCloud := call("GET", "/cloud/accounts", nil, 200, "")
+	if bytes.Contains(publicCloud["items"], []byte(cloudInput.AccessKeySecret)) || bytes.Contains(publicCloud["items"], []byte("access_key_secret")) {
+		t.Fatal("HTTPS response leaked SK")
+	}
+	stored, err := dbgen.New(pool).FindCloudCredentials(ctx, cloudID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.SecretCiphertext == cloudInput.AccessKeySecret || !strings.HasPrefix(stored.SecretCiphertext, "v1:http-test:") {
+		t.Fatal("HTTP write did not encrypt SK")
+	}
+	call("POST", "/cloud/jobs", map[string]string{"account_id": cloudID, "type_code": "ecs"}, 409, "")
+	cloudInput.Version = 1
+	cloudInput.AccessKeySecret = ""
+	cloudInput.Name = "保留 SK"
+	call("PUT", "/cloud/accounts/"+cloudID, cloudInput, 200, "")
+	afterEdit, err := dbgen.New(pool).FindCloudCredentials(ctx, cloudID)
+	if err != nil || afterEdit.SecretCiphertext != stored.SecretCiphertext {
+		t.Fatal("HTTP ordinary edit changed SK")
+	}
 	input := cmdb.AssetInput{Code: "http-ecs", Name: "HTTPS 云资源", TypeVersionID: "00000000-0000-4001-8000-000000000001", DepartmentID: user.DepartmentID, ProjectID: project, Environment: "development", Status: "registered", Description: "契约验证", Metadata: map[string]any{}, Attributes: map[string]any{"instance_id": "i-https"}, Reason: "登记"}
 	asset := field(call("POST", "/assets", input, 201, ""), "id")
 	input.Name = "已编辑"

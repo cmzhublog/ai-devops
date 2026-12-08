@@ -9,6 +9,7 @@ import (
 var ErrCredentialsUnavailable = errors.New("cloud credentials unavailable")
 
 type DiscoveryScope struct {
+	AccountID           string
 	AccountCode         string
 	CredentialReference string
 	Region              string
@@ -27,3 +28,11 @@ type CloudConnector interface {
 	Discover(context.Context, DiscoveryScope, int32) (DiscoveryPage, error)
 }
 type CloudRegistry map[string]CloudConnector
+
+// CloudCredentials is transient signing material and must never be serialized or logged.
+type CloudCredentials struct {
+	ID     string `json:"-"`
+	Secret string `json:"-"`
+	Token  string `json:"-"`
+}
+type CredentialResolver func(context.Context, DiscoveryScope) (CloudCredentials, error)

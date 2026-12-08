@@ -1,13 +1,6 @@
-# API and gateway never receive cloud credentials. Only the worker can read them.
+# Enable outbound Aliyun access. AK/SK are configured in the cloud account UI.
 services:
   worker:
-    environment:
-      CLOUD_CREDENTIALS_DIR: /run/cloud-secrets
-    volumes:
-      - type: bind
-        source: ${CLOUD_CREDENTIALS_PATH:?Set a private cloud credentials directory}
-        target: /run/cloud-secrets
-        read_only: true
     networks:
       - data
       - cloud-egress

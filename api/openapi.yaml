@@ -7655,7 +7655,9 @@
             "type": "string"
           },
           "credential_reference": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true,
+            "description": "仅兼容旧文件引用，新建账号请填写 AK/SK。"
           },
           "department_id": {
             "type": "string",
@@ -7676,12 +7678,20 @@
           },
           "version": {
             "type": "integer"
+          },
+          "access_key_id": {
+            "type": "string",
+            "description": "AccessKey ID；更换时须同时提供对应 Secret。"
+          },
+          "access_key_secret": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "仅写入；创建必填（旧文件引用除外），编辑省略或空串保留；16–128 位，无空白。HTTPS 传输，AES-256-GCM 加密存储，永不回显。"
           }
         },
         "required": [
           "code",
           "name",
-          "credential_reference",
           "department_id",
           "project_id",
           "region",
@@ -7725,18 +7735,24 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "access_key_id": {
+            "type": "string"
+          },
+          "has_access_key": {
+            "type": "boolean"
           }
         },
         "required": [
           "code",
           "name",
-          "credential_reference",
           "department_id",
           "project_id",
           "region",
           "environment",
           "enabled",
-          "id"
+          "id",
+          "has_access_key"
         ]
       },
       "CloudJob": {

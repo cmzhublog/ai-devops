@@ -28,6 +28,7 @@ type credential struct {
 	Token  string `json:"security_token"`
 }
 type Connector struct {
+	Resolve    extension.CredentialResolver
 	Root       string
 	service    string
 	version    string
@@ -44,6 +45,13 @@ func Registry(root string) extension.CloudRegistry {
 		"ecs": &Connector{Root: root, service: "ecs", version: "2014-05-26", action: "DescribeInstances", collection: "Instances", item: "Instance", idField: "InstanceId", nameField: "InstanceName", fields: map[string]string{"InstanceId": "instance_id", "RegionId": "region", "ZoneId": "zone", "InstanceType": "instance_type", "Cpu": "cpu", "Memory": "memory_mb", "GPUAmount": "gpu", "OSType": "os", "ImageId": "image_id", "HostName": "hostname", "Status": "runtime_status", "InternetMaxBandwidthOut": "bandwidth_mbps", "InstanceChargeType": "billing_mode", "CreationTime": "created_time", "ExpiredTime": "expiry_time"}},
 		"rds": &Connector{Root: root, service: "rds", version: "2014-08-15", action: "DescribeDBInstances", collection: "Items", item: "DBInstance", idField: "DBInstanceId", nameField: "DBInstanceDescription", fields: map[string]string{"DBInstanceId": "instance_id", "RegionId": "region", "ZoneId": "zone", "Engine": "engine", "EngineVersion": "engine_version", "DBInstanceClass": "instance_class", "DBInstanceCPU": "cpu", "DBInstanceMemory": "memory_mb", "DBInstanceStorage": "storage_gb", "DBInstanceStorageType": "storage_type", "ConnectionString": "endpoint", "Port": "port", "VpcId": "vpc_id", "PayType": "billing_mode", "ExpireTime": "expiry_time"}},
 	}
+}
+func RegistryWithCredentials(root string, resolve extension.CredentialResolver) extension.CloudRegistry {
+	registry := Registry(root)
+	for _, connector := range registry {
+		connector.(*Connector).Resolve = resolve
+	}
+	return registry
 }
 func (c *Connector) credentials(reference string) (credential, error) {
 	if c.Root == "" || !regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`).MatchString(reference) || strings.Contains(reference, "..") {
@@ -85,7 +93,16 @@ func (c *Connector) Discover(ctx context.Context, scope extension.DiscoveryScope
 	if page < 1 || page > 50 || !regexp.MustCompile(`^[a-z][a-z0-9-]{2,40}$`).MatchString(scope.Region) {
 		return extension.DiscoveryPage{}, errors.New("invalid cloud scope")
 	}
-	keys, err := c.credentials(scope.CredentialReference)
+	var keys credential
+	var err error
+	if c.Resolve != nil {
+		var resolved extension.CloudCredentials
+		resolved, err = c.Resolve(ctx, scope)
+		keys = credential{ID: resolved.ID, Secret: resolved.Secret, Token: resolved.Token}
+	}
+	if err == nil && keys.ID == "" {
+		keys, err = c.credentials(scope.CredentialReference)
+	}
 	if err != nil {
 		return extension.DiscoveryPage{}, err
 	}

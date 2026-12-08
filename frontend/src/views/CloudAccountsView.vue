@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { inputHints } from '../validation/inputHints'
-import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue'
+import {
+  computed,
+  onMounted,
+  onScopeDispose,
+  reactive,
+  shallowRef,
+  watch,
+} from 'vue'
 import {
   Alert,
   Button,
   Form,
   FormItem,
   Input,
+  InputPassword,
   Modal,
   Select,
   Switch,
@@ -33,11 +41,15 @@ const open = shallowRef(false),
   formError = shallowRef(''),
   projects = shallowRef<Project[]>([])
 const controller = new AbortController()
-onScopeDispose(() => controller.abort())
+onScopeDispose(() => {
+  controller.abort()
+  form.access_key_secret = ''
+})
 const form = reactive<CloudAccountInput>({
   code: '',
   name: '',
-  credential_reference: '',
+  access_key_id: '',
+  access_key_secret: '',
   department_id: '',
   project_id: '',
   region: 'cn-hangzhou',
@@ -59,11 +71,12 @@ function edit(row: CloudAccount | null) {
   Object.assign(
     form,
     row
-      ? { ...row }
+      ? { ...row, access_key_secret: '' }
       : {
           code: '',
           name: '',
-          credential_reference: '',
+          access_key_id: '',
+          access_key_secret: '',
           department_id: '',
           project_id: '',
           region: 'cn-hangzhou',
@@ -75,6 +88,9 @@ function edit(row: CloudAccount | null) {
   formError.value = ''
   open.value = true
 }
+watch(open, (value) => {
+  if (!value) form.access_key_secret = ''
+})
 function projectChanged() {
   const project = projects.value.find((p) => p.id === form.project_id)
   if (project) {
@@ -89,7 +105,8 @@ async function save() {
     const {
       code,
       name,
-      credential_reference,
+      access_key_id,
+      access_key_secret,
       department_id,
       project_id,
       region,
@@ -100,7 +117,8 @@ async function save() {
     await saveCloudAccount(editing.value?.id, {
       code,
       name,
-      credential_reference,
+      access_key_id,
+      access_key_secret,
       department_id,
       project_id,
       region,
@@ -108,7 +126,8 @@ async function save() {
       enabled,
       version,
     })
-    message.success('云账号引用已保存')
+    form.access_key_secret = ''
+    message.success('云账号已保存')
     open.value = false
     await reload()
   } catch (cause) {
@@ -121,7 +140,7 @@ const columns = [
   { title: '名称', dataIndex: 'name' },
   { title: '编码', dataIndex: 'code' },
   { title: '地域', dataIndex: 'region' },
-  { title: '凭据引用', dataIndex: 'credential_reference' },
+  { title: '凭据', key: 'credentials' },
   { title: '状态', key: 'status' },
   { title: '操作', key: 'actions' },
 ]
@@ -133,16 +152,14 @@ const columns = [
         <p class="section-context">阿里云集成</p>
         <h1>云账号</h1>
         <p class="muted">
-          按账号、地域和项目限定只读同步范围，不在浏览器保存云密钥。
+          按账号、地域和项目限定只读同步范围。Secret 加密保存，不回显。
         </p>
       </div>
-      <Button v-if="can" type="primary" @click="edit(null)"
-        >新增账号引用</Button
-      >
+      <Button v-if="can" type="primary" @click="edit(null)">新增云账号</Button>
     </div>
     <Alert
       type="info"
-      message="凭据由部署管理员以文件引用提供给 worker；未配置时同步明确失败，不会创建示例资源。账号地域和归属固定，停用保留历史。"
+      message="请使用仅有 ECS / RDS 查询权限的 RAM 用户 AK/SK。Secret 仅在录入时传输，保存后不回显；编辑留空保持不变。账号地域和归属固定。"
       class="form-alert"
     /><Alert v-if="error" :message="error" type="error" />
     <div class="surface table-surface">
@@ -156,6 +173,9 @@ const columns = [
         :loading="pending"
         row-key="id"
         ><template #bodyCell="{ column, record }"
+          ><Tag v-if="column.key === 'credentials'">{{
+            record.has_access_key ? 'AK/SK 已配置' : '旧文件引用（待升级）'
+          }}</Tag
           ><Tag v-if="column.key === 'status'">{{
             record.enabled ? '启用' : '停用'
           }}</Tag
@@ -170,13 +190,14 @@ const columns = [
     </div>
     <Modal
       :open="open"
-      title="云账号引用"
+      title="云账号"
       :footer="null"
       :closable="!saving"
       :mask-closable="false"
       @cancel="open = false"
       ><Alert v-if="formError" :message="formError" type="error" /><Form
         :model="form"
+        :disabled="saving"
         layout="vertical"
         @finish="save"
         ><FormItem
@@ -192,13 +213,49 @@ const columns = [
           :extra="inputHints.name"
           ><Input v-model:value="form.name" :maxlength="80" /></FormItem
         ><FormItem
-          label="凭据引用（文件名称，不含 .json）"
-          name="credential_reference"
-          :rules="[{ required: true, pattern: /^[a-zA-Z0-9_.-]{3,64}$/ }]"
-          :extra="inputHints.credentialReference"
+          label="AccessKey ID（AK）"
+          name="access_key_id"
+          :rules="[
+            {
+              required: !editing || !!editing.has_access_key,
+              pattern: /^[A-Za-z0-9]{16,128}$/,
+              message: '请输入 16–128 位英文字母或数字',
+            },
+          ]"
+          extra="填写 RAM 用户的 AccessKey ID；更换 AK 时须同时填写对应 Secret。"
           ><Input
-            v-model:value="form.credential_reference"
-            placeholder="aliyun-production-readonly" /></FormItem
+            v-model:value="form.access_key_id"
+            autocomplete="off"
+            :maxlength="128"
+            placeholder="请输入 AccessKey ID" /></FormItem
+        ><FormItem
+          label="AccessKey Secret（SK）"
+          name="access_key_secret"
+          :rules="[
+            {
+              required:
+                !editing ||
+                !editing.has_access_key ||
+                form.access_key_id !== editing.access_key_id,
+              pattern: /^[A-Za-z0-9+/=_-]{16,128}$/,
+              message: '请输入对应的 16–128 位 Secret，不含空格或换行',
+            },
+          ]"
+          :extra="
+            editing?.has_access_key
+              ? '已加密保存，不回显。留空保留原值；填写新值则替换。'
+              : '请输入对应 Secret；加密存入数据库，保存后不回显。旧文件引用账号可在此升级为 AK/SK。'
+          "
+          ><InputPassword
+            v-model:value="form.access_key_secret"
+            autocomplete="new-password"
+            :visibility-toggle="false"
+            :maxlength="128"
+            :placeholder="
+              editing?.has_access_key
+                ? '留空保留已保存的 Secret'
+                : '请输入 AccessKey Secret'
+            " /></FormItem
         ><FormItem
           label="归属项目"
           name="project_id"

@@ -113,6 +113,13 @@ type CloudAccount struct {
 	Version             int32  `json:"version"`
 }
 
+type CloudAccountCredential struct {
+	AccountID        string             `json:"account_id"`
+	AccessKeyID      string             `json:"access_key_id"`
+	SecretCiphertext string             `json:"secret_ciphertext"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CloudObservation struct {
 	JobID      string `json:"job_id"`
 	ExternalID string `json:"external_id"`

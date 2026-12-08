@@ -1496,7 +1496,11 @@ export interface components {
         CloudAccountInput: {
             code: string;
             name: string;
-            credential_reference: string;
+            /**
+             * @deprecated
+             * @description 仅兼容旧文件引用，新建账号请填写 AK/SK。
+             */
+            credential_reference?: string;
             /** Format: uuid */
             department_id: string;
             /** Format: uuid */
@@ -1505,11 +1509,15 @@ export interface components {
             environment: string;
             enabled: boolean;
             version?: number;
+            /** @description AccessKey ID；更换时须同时提供对应 Secret。 */
+            access_key_id?: string;
+            /** @description 仅写入；创建必填（旧文件引用除外），编辑省略或空串保留；16–128 位，无空白。HTTPS 传输，AES-256-GCM 加密存储，永不回显。 */
+            access_key_secret?: string;
         };
         CloudAccount: {
             code: string;
             name: string;
-            credential_reference: string;
+            credential_reference?: string;
             /** Format: uuid */
             department_id: string;
             /** Format: uuid */
@@ -1520,6 +1528,8 @@ export interface components {
             version?: number;
             /** Format: uuid */
             id: string;
+            access_key_id?: string;
+            has_access_key: boolean;
         };
         CloudJob: {
             /** Format: uuid */

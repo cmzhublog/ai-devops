@@ -12,6 +12,7 @@ import (
 	"github.com/cmzhublog/ai-devops/backend/internal/integrations/cloudsync"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/config"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/secretbox"
 	"github.com/cmzhublog/ai-devops/backend/internal/plugins/aliyun"
 	"github.com/cmzhublog/ai-devops/backend/internal/workflow"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,7 +40,11 @@ func run(log *slog.Logger) error {
 	}
 	defer pool.Close()
 	q := dbgen.New(pool)
-	cloudRegistry := aliyun.Registry(os.Getenv("CLOUD_CREDENTIALS_DIR"))
+	vault, err := secretbox.Load(os.Getenv("CLOUD_KEYRING_FILE"))
+	if err != nil {
+		return err
+	}
+	cloudRegistry := aliyun.RegistryWithCredentials(os.Getenv("CLOUD_CREDENTIALS_DIR"), cloudsync.NewServiceWithCredentials(pool, vault).ResolveCredentials)
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {

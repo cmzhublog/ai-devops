@@ -46,7 +46,11 @@ type Handler struct {
 }
 
 func NewRouter(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger, pool *pgxpool.Pool) *gin.Engine {
-	return newRouter(&Handler{cloud: cloudsync.NewService(pool), workflow: workflow.NewService(pool), assets: cmdb.NewService(pool), projects: projects.NewService(pool), audits: audit.NewService(pool), identity: service, authorization: auth, log: log, origins: originSet(origins)})
+	return NewRouterWithCloudService(service, auth, origins, log, pool, cloudsync.NewService(pool))
+}
+
+func NewRouterWithCloudService(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger, pool *pgxpool.Pool, cloud *cloudsync.Service) *gin.Engine {
+	return newRouter(&Handler{cloud: cloud, workflow: workflow.NewService(pool), assets: cmdb.NewService(pool), projects: projects.NewService(pool), audits: audit.NewService(pool), identity: service, authorization: auth, log: log, origins: originSet(origins)})
 }
 
 func newRouter(h *Handler) *gin.Engine {

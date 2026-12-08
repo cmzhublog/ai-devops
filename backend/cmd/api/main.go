@@ -17,9 +17,11 @@ import (
 	migrations "github.com/cmzhublog/ai-devops/backend/db"
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
 	"github.com/cmzhublog/ai-devops/backend/internal/identity"
+	"github.com/cmzhublog/ai-devops/backend/internal/integrations/cloudsync"
 	"github.com/cmzhublog/ai-devops/backend/internal/integrations/ldapdirectory"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/config"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/secretbox"
 	"github.com/cmzhublog/ai-devops/backend/internal/transport/httpapi"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -116,7 +118,11 @@ func run(log *slog.Logger) error {
 	if cfg.UnixSocket == "" && (cfg.Certificate == "" || cfg.PrivateKey == "") {
 		return errors.New("TLS_CERT_FILE and TLS_KEY_FILE are required; plaintext serving is disabled")
 	}
-	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouter(service, auth, cfg.Origins, log, pool), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
+	vault, err := secretbox.Load(os.Getenv("CLOUD_KEYRING_FILE"))
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouterWithCloudService(service, auth, cfg.Origins, log, pool, cloudsync.NewServiceWithCredentials(pool, vault)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
 	serverErr := make(chan error, 1)
 	if cfg.UnixSocket != "" {
 		listener, err := httpapi.ListenGatewaySocket(cfg.UnixSocket)

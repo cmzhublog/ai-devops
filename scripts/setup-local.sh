@@ -49,7 +49,11 @@ chmod 700 .local .local/compose
 POSTGRES_PASSWORD="$POSTGRES_PASSWORD" python3 - <<'PY'
 from pathlib import Path
 from urllib.parse import quote
-import os
+import os, json, base64, secrets
+keyring = Path('.local/cloud-keyring.json')
+if not keyring.exists():
+    keyring.write_text(json.dumps({'active': 'local-v1', 'keys': {'local-v1': base64.b64encode(secrets.token_bytes(32)).decode()}})+'\n')
+    keyring.chmod(0o600)
 root = Path('.local/compose')
 url = 'postgres://devops:' + quote(os.environ['POSTGRES_PASSWORD'], safe='') + '@database:5432/devops?sslmode=verify-full&sslrootcert=/run/secrets/database_ca'
 def save_secret(name, value):
@@ -59,6 +63,7 @@ def save_secret(name, value):
             path.chmod(0o600)
         path.write_bytes(value)
     path.chmod(0o444)
+save_secret('cloud-keyring.json', keyring.read_bytes())
 save_secret('database-url', (url+'\n').encode())
 save_secret('ca.crt', Path('.local/certs/ca.crt').read_bytes())
 save_secret('admin-password', Path('.local/admin-password').read_bytes())

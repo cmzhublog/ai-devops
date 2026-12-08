@@ -69,6 +69,11 @@ services:
     environment:
       <<: *backend-environment
       API_UNIX_SOCKET: /run/api/api.sock
+      CLOUD_KEYRING_FILE: /run/secrets/cloud_keyring
+    secrets:
+      - database_url
+      - database_ca
+      - cloud_keyring
     volumes:
       - api-socket:/run/api
     depends_on:
@@ -86,6 +91,16 @@ services:
   worker:
     <<: *backend
     entrypoint: ["worker"]
+    networks:
+      - data
+      - cloud-egress
+    environment:
+      <<: *backend-environment
+      CLOUD_KEYRING_FILE: /run/secrets/cloud_keyring
+    secrets:
+      - database_url
+      - database_ca
+      - cloud_keyring
     depends_on:
       bootstrap:
         condition: service_completed_successfully
@@ -153,6 +168,7 @@ services:
       retries: 20
 
 networks:
+  cloud-egress: {}
   data:
     internal: true
 volumes:
@@ -174,3 +190,6 @@ secrets:
     file: ../.local/compose/database-url
   bootstrap_password:
     file: ../.local/compose/admin-password
+
+  cloud_keyring:
+    file: ${CLOUD_KEYRING_PATH:-../.local/compose/cloud-keyring.json}

@@ -1,0 +1,15 @@
+# Legacy file references only; use the cloud account UI for new AK/SK credentials.
+services:
+  worker:
+    environment:
+      CLOUD_CREDENTIALS_DIR: /run/cloud-secrets
+    volumes:
+      - type: bind
+        source: ${CLOUD_CREDENTIALS_PATH:?Set a private cloud credentials directory}
+        target: /run/cloud-secrets
+        read_only: true
+    networks:
+      - data
+      - cloud-egress
+networks:
+  cloud-egress: {}

@@ -5,7 +5,9 @@ import "time"
 type AccountInput struct {
 	Code                string `json:"code"`
 	Name                string `json:"name"`
-	CredentialReference string `json:"credential_reference"`
+	CredentialReference string `json:"credential_reference,omitempty"`
+	AccessKeyID         string `json:"access_key_id,omitempty"`
+	AccessKeySecret     string `json:"access_key_secret,omitempty"`
 	DepartmentID        string `json:"department_id"`
 	ProjectID           string `json:"project_id"`
 	Region              string `json:"region"`
@@ -13,9 +15,21 @@ type AccountInput struct {
 	Enabled             bool   `json:"enabled"`
 	Version             int32  `json:"version"`
 }
+
+// Account deliberately excludes secret input fields from every public response and job snapshot.
 type Account struct {
-	ID string `json:"id"`
-	AccountInput
+	ID                  string `json:"id"`
+	HasAccessKey        bool   `json:"has_access_key"`
+	Code                string `json:"code"`
+	Name                string `json:"name"`
+	CredentialReference string `json:"credential_reference,omitempty"`
+	AccessKeyID         string `json:"access_key_id,omitempty"`
+	DepartmentID        string `json:"department_id"`
+	ProjectID           string `json:"project_id"`
+	Region              string `json:"region"`
+	Environment         string `json:"environment"`
+	Enabled             bool   `json:"enabled"`
+	Version             int32  `json:"version"`
 }
 type Job struct {
 	ID         string     `json:"id"`

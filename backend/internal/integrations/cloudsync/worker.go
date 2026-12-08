@@ -49,7 +49,7 @@ func ProcessOne(ctx context.Context, pool *pgxpool.Pool, registry extension.Clou
 		failure = "connector_unavailable"
 		permanent = true
 	} else {
-		result, err = connector.Discover(ctx, extension.DiscoveryScope{AccountCode: account.Code, CredentialReference: account.CredentialReference, Region: account.Region, TypeCode: job.TypeCode}, job.Page)
+		result, err = connector.Discover(ctx, extension.DiscoveryScope{AccountID: account.ID, AccountCode: account.Code, CredentialReference: current.CredentialReference, Region: account.Region, TypeCode: job.TypeCode}, job.Page)
 		if err != nil {
 			failure = "provider_request_failed"
 			if errors.Is(err, extension.ErrCredentialsUnavailable) {

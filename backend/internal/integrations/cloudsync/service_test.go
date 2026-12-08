@@ -2,7 +2,13 @@ package cloudsync
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/secretbox"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
@@ -14,6 +20,7 @@ import (
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/testdb"
 	"github.com/cmzhublog/ai-devops/backend/internal/projects"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type discoveryFunc func(context.Context, extension.DiscoveryScope, int32) (extension.DiscoveryPage, error)
@@ -47,10 +54,11 @@ func TestCloudPreviewFencingMergeAndMissingSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewService(pool)
-	account, err := s.SaveAccount(ctx, actor, uuid.NewString(), "", AccountInput{Code: "aliyun-test", Name: "测试账号", CredentialReference: "cloud-readonly", DepartmentID: department, ProjectID: project, Region: "cn-hangzhou", Environment: "development"})
+	account, err := s.SaveAccount(ctx, actor, uuid.NewString(), "", AccountInput{Code: "aliyun-test", Name: "测试账号", CredentialReference: "cloud-readonly", DepartmentID: department, ProjectID: project, Region: "cn-hangzhou", Environment: "development", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	verifyStoredCredentials(t, ctx, pool, actor, department, project, s)
 	registry := extension.CloudRegistry{"ecs": discoveryFunc(func(context.Context, extension.DiscoveryScope, int32) (extension.DiscoveryPage, error) {
 		return extension.DiscoveryPage{Resources: []extension.DiscoveredResource{{ExternalID: "i-one", Name: "云资源", Attributes: map[string]any{"instance_id": "i-one", "cpu": float64(2)}}}}, nil
 	})}
@@ -165,5 +173,115 @@ func TestCloudPreviewFencingMergeAndMissingSafety(t *testing.T) {
 	updated, err = assets.Asset(ctx, actor, asset.ID)
 	if err != nil || updated.DeletedAt != nil || updated.Status != "registered" {
 		t.Fatal("cloud absence silently retired resource", err)
+	}
+}
+
+func verifyStoredCredentials(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor, department, project string, withoutKey *Service) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "keyring.json")
+	raw, err := json.Marshal(map[string]any{"active": "test", "keys": map[string]string{"test": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := secretbox.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewServiceWithCredentials(pool, vault)
+	input := AccountInput{Code: "encrypted-account", Name: "加密凭据账号", AccessKeyID: "TestAccessKeyID0001", AccessKeySecret: "TestSecret0000000001", DepartmentID: department, ProjectID: project, Region: "cn-hangzhou", Environment: "development", Enabled: true}
+	if _, err := withoutKey.SaveAccount(ctx, actor, uuid.NewString(), "", input); !errors.Is(err, apperror.ErrProtected) {
+		t.Fatal("unconfigured key must block plaintext storage", err)
+	}
+	id, err := s.SaveAccount(ctx, actor, uuid.NewString(), "", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := dbgen.New(pool)
+	row, err := q.FindCloudCredentials(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.SecretCiphertext == input.AccessKeySecret || strings.Contains(row.SecretCiphertext, input.AccessKeySecret) || !strings.HasPrefix(row.SecretCiphertext, "v1:test:") {
+		t.Fatal("SK not encrypted")
+	}
+	scope := extension.DiscoveryScope{AccountID: id}
+	resolved, err := s.ResolveCredentials(ctx, scope)
+	if err != nil || resolved.Secret != input.AccessKeySecret || resolved.ID != input.AccessKeyID {
+		t.Fatal("worker cannot decrypt credentials")
+	}
+	list, err := s.Accounts(ctx, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(public), "access_key_secret") || strings.Contains(string(public), row.SecretCiphertext) || strings.Contains(string(public), input.AccessKeySecret) {
+		t.Fatal("list leaked secret")
+	}
+	input.Version = 1
+	input.AccessKeySecret = ""
+	input.Name = "仅修改名称"
+	if _, err := s.SaveAccount(ctx, actor, uuid.NewString(), id, input); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := q.FindCloudCredentials(ctx, id)
+	if err != nil || unchanged.SecretCiphertext != row.SecretCiphertext {
+		t.Fatal("blank SK did not preserve ciphertext")
+	}
+	input.Version = 2
+	input.AccessKeyID = "TestAccessKeyID0002"
+	if _, err := s.SaveAccount(ctx, actor, uuid.NewString(), id, input); !errors.Is(err, apperror.ErrInvalid) {
+		t.Fatal("AK change without SK accepted")
+	}
+	input.AccessKeySecret = "TestSecret0000000002"
+	if _, err := s.SaveAccount(ctx, actor, uuid.NewString(), id, input); err != nil {
+		t.Fatal(err)
+	}
+	input.Version = 2
+	if _, err := s.SaveAccount(ctx, actor, uuid.NewString(), id, input); !errors.Is(err, apperror.ErrConflict) {
+		t.Fatal("stale credentials update accepted")
+	}
+	resolved, err = s.ResolveCredentials(ctx, scope)
+	if err != nil || resolved.Secret != input.AccessKeySecret {
+		t.Fatal("worker did not see rotated credentials")
+	}
+	if _, err := withoutKey.ResolveCredentials(ctx, scope); !errors.Is(err, extension.ErrCredentialsUnavailable) {
+		t.Fatal("missing key did not fail closed")
+	}
+	job, err := s.Enqueue(ctx, actor, uuid.NewString(), id, "ecs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot []byte
+	if err := pool.QueryRow(ctx, "SELECT account_snapshot FROM cloud_sync_jobs WHERE id=$1", job).Scan(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(snapshot), "access_key_secret") || strings.Contains(string(snapshot), input.AccessKeySecret) {
+		t.Fatal("job snapshot leaked SK")
+	}
+	if err := s.Cancel(ctx, actor, uuid.NewString(), job, 1); err != nil {
+		t.Fatal(err)
+	}
+	// Re-encrypting a secret under a different account binding cannot authenticate here.
+	bad, err := vault.Seal(input.AccessKeySecret, "aliyun:other:"+input.AccessKeyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SaveCloudCredentials(ctx, dbgen.SaveCloudCredentialsParams{AccountID: id, AccessKeyID: input.AccessKeyID, SecretCiphertext: bad}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResolveCredentials(ctx, scope); !errors.Is(err, extension.ErrCredentialsUnavailable) {
+		t.Fatal("substituted credential accepted")
+	}
+	input.Version = 3
+	input.Enabled = false
+	input.AccessKeySecret = ""
+	if _, err := s.SaveAccount(ctx, actor, uuid.NewString(), id, input); err != nil {
+		t.Fatal(err)
 	}
 }

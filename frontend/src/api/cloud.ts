@@ -50,7 +50,8 @@ export const cloudJobLabels: Record<string, string> = {
   CANCELLED: '已取消',
 }
 export const cloudErrors: Record<string, string> = {
-  credentials_unavailable: '未配置可读的凭据引用',
+  credentials_unavailable:
+    '凭据不可用，请检查 AK/SK 或联系管理员检查加密主密钥',
   provider_request_failed: '云 API 请求失败（网络、凭据或 RAM 权限）',
   scope_revoked: '账号已停用或发起人权限已撤销',
   connector_unavailable: '连接器不可用',

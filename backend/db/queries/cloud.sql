@@ -1,10 +1,10 @@
 -- name: ListCloudAccounts :many
-SELECT id::text,code,name,credential_reference,department_id::text,project_id::text,region,environment,enabled,version FROM cloud_accounts
-WHERE (sqlc.arg(all_scope)::boolean OR department_id=ANY(sqlc.arg(departments)::uuid[])) ORDER BY name LIMIT 100;
+SELECT a.id::text AS id,a.code,a.name,a.credential_reference,a.department_id::text AS department_id,a.project_id::text AS project_id,a.region,a.environment,a.enabled,a.version,COALESCE(c.access_key_id,'')::text AS access_key_id,(c.account_id IS NOT NULL)::boolean AS has_access_key FROM cloud_accounts a LEFT JOIN cloud_account_credentials c ON c.account_id=a.id
+WHERE (sqlc.arg(all_scope)::boolean OR a.department_id=ANY(sqlc.arg(departments)::uuid[])) ORDER BY a.name LIMIT 100;
 -- name: FindCloudAccount :one
-SELECT id::text,code,name,credential_reference,department_id::text,project_id::text,region,environment,enabled,version FROM cloud_accounts WHERE id=$1;
+SELECT a.id::text AS id,a.code,a.name,a.credential_reference,a.department_id::text AS department_id,a.project_id::text AS project_id,a.region,a.environment,a.enabled,a.version,COALESCE(c.access_key_id,'')::text AS access_key_id,(c.account_id IS NOT NULL)::boolean AS has_access_key FROM cloud_accounts a LEFT JOIN cloud_account_credentials c ON c.account_id=a.id WHERE a.id=$1;
 -- name: InsertCloudAccount :exec
-INSERT INTO cloud_accounts(id,code,name,credential_reference,department_id,project_id,region,environment) VALUES($1,$2,$3,$4,$5,$6,$7,$8);
+INSERT INTO cloud_accounts(id,code,name,credential_reference,department_id,project_id,region,environment,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);
 -- name: UpdateCloudAccount :exec
 UPDATE cloud_accounts SET name=$2,credential_reference=$3,enabled=$4,version=version+1 WHERE id=$1;
 -- name: InsertCloudJob :exec
@@ -59,3 +59,9 @@ SELECT id::text,job_id::text,external_id,COALESCE(asset_id::text,'')::text AS as
 SELECT count(*) FROM cloud_sync_diffs WHERE job_id=$1 AND state='PENDING';
 -- name: SetCloudDiffApplied :exec
 UPDATE cloud_sync_diffs SET state='APPLIED' WHERE id=$1;
+
+-- name: SaveCloudCredentials :exec
+INSERT INTO cloud_account_credentials(account_id,access_key_id,secret_ciphertext) VALUES($1,$2,$3)
+ON CONFLICT(account_id) DO UPDATE SET access_key_id=EXCLUDED.access_key_id,secret_ciphertext=EXCLUDED.secret_ciphertext,updated_at=now();
+-- name: FindCloudCredentials :one
+SELECT access_key_id,secret_ciphertext FROM cloud_account_credentials WHERE account_id=$1;

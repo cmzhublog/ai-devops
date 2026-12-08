@@ -121,7 +121,7 @@ func (q *Queries) FailCloudJob(ctx context.Context, arg FailCloudJobParams) erro
 }
 
 const findCloudAccount = `-- name: FindCloudAccount :one
-SELECT id::text,code,name,credential_reference,department_id::text,project_id::text,region,environment,enabled,version FROM cloud_accounts WHERE id=$1
+SELECT a.id::text AS id,a.code,a.name,a.credential_reference,a.department_id::text AS department_id,a.project_id::text AS project_id,a.region,a.environment,a.enabled,a.version,COALESCE(c.access_key_id,'')::text AS access_key_id,(c.account_id IS NOT NULL)::boolean AS has_access_key FROM cloud_accounts a LEFT JOIN cloud_account_credentials c ON c.account_id=a.id WHERE a.id=$1
 `
 
 type FindCloudAccountRow struct {
@@ -135,6 +135,8 @@ type FindCloudAccountRow struct {
 	Environment         string `json:"environment"`
 	Enabled             bool   `json:"enabled"`
 	Version             int32  `json:"version"`
+	AccessKeyID         string `json:"access_key_id"`
+	HasAccessKey        bool   `json:"has_access_key"`
 }
 
 func (q *Queries) FindCloudAccount(ctx context.Context, id string) (FindCloudAccountRow, error) {
@@ -151,7 +153,25 @@ func (q *Queries) FindCloudAccount(ctx context.Context, id string) (FindCloudAcc
 		&i.Environment,
 		&i.Enabled,
 		&i.Version,
+		&i.AccessKeyID,
+		&i.HasAccessKey,
 	)
+	return i, err
+}
+
+const findCloudCredentials = `-- name: FindCloudCredentials :one
+SELECT access_key_id,secret_ciphertext FROM cloud_account_credentials WHERE account_id=$1
+`
+
+type FindCloudCredentialsRow struct {
+	AccessKeyID      string `json:"access_key_id"`
+	SecretCiphertext string `json:"secret_ciphertext"`
+}
+
+func (q *Queries) FindCloudCredentials(ctx context.Context, accountID string) (FindCloudCredentialsRow, error) {
+	row := q.db.QueryRow(ctx, findCloudCredentials, accountID)
+	var i FindCloudCredentialsRow
+	err := row.Scan(&i.AccessKeyID, &i.SecretCiphertext)
 	return i, err
 }
 
@@ -257,7 +277,7 @@ func (q *Queries) FindExternalResource(ctx context.Context, arg FindExternalReso
 }
 
 const insertCloudAccount = `-- name: InsertCloudAccount :exec
-INSERT INTO cloud_accounts(id,code,name,credential_reference,department_id,project_id,region,environment) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+INSERT INTO cloud_accounts(id,code,name,credential_reference,department_id,project_id,region,environment,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
 `
 
 type InsertCloudAccountParams struct {
@@ -269,6 +289,7 @@ type InsertCloudAccountParams struct {
 	ProjectID           string `json:"project_id"`
 	Region              string `json:"region"`
 	Environment         string `json:"environment"`
+	Enabled             bool   `json:"enabled"`
 }
 
 func (q *Queries) InsertCloudAccount(ctx context.Context, arg InsertCloudAccountParams) error {
@@ -281,6 +302,7 @@ func (q *Queries) InsertCloudAccount(ctx context.Context, arg InsertCloudAccount
 		arg.ProjectID,
 		arg.Region,
 		arg.Environment,
+		arg.Enabled,
 	)
 	return err
 }
@@ -381,8 +403,8 @@ func (q *Queries) InsertExternalResource(ctx context.Context, arg InsertExternal
 }
 
 const listCloudAccounts = `-- name: ListCloudAccounts :many
-SELECT id::text,code,name,credential_reference,department_id::text,project_id::text,region,environment,enabled,version FROM cloud_accounts
-WHERE ($1::boolean OR department_id=ANY($2::uuid[])) ORDER BY name LIMIT 100
+SELECT a.id::text AS id,a.code,a.name,a.credential_reference,a.department_id::text AS department_id,a.project_id::text AS project_id,a.region,a.environment,a.enabled,a.version,COALESCE(c.access_key_id,'')::text AS access_key_id,(c.account_id IS NOT NULL)::boolean AS has_access_key FROM cloud_accounts a LEFT JOIN cloud_account_credentials c ON c.account_id=a.id
+WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) ORDER BY a.name LIMIT 100
 `
 
 type ListCloudAccountsParams struct {
@@ -401,6 +423,8 @@ type ListCloudAccountsRow struct {
 	Environment         string `json:"environment"`
 	Enabled             bool   `json:"enabled"`
 	Version             int32  `json:"version"`
+	AccessKeyID         string `json:"access_key_id"`
+	HasAccessKey        bool   `json:"has_access_key"`
 }
 
 func (q *Queries) ListCloudAccounts(ctx context.Context, arg ListCloudAccountsParams) ([]ListCloudAccountsRow, error) {
@@ -423,6 +447,8 @@ func (q *Queries) ListCloudAccounts(ctx context.Context, arg ListCloudAccountsPa
 			&i.Environment,
 			&i.Enabled,
 			&i.Version,
+			&i.AccessKeyID,
+			&i.HasAccessKey,
 		); err != nil {
 			return nil, err
 		}
@@ -616,6 +642,22 @@ UPDATE cloud_sync_jobs SET status='PREVIEW',lease_until=NULL,finished_at=now(),v
 
 func (q *Queries) PreviewCloudJob(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, previewCloudJob, id)
+	return err
+}
+
+const saveCloudCredentials = `-- name: SaveCloudCredentials :exec
+INSERT INTO cloud_account_credentials(account_id,access_key_id,secret_ciphertext) VALUES($1,$2,$3)
+ON CONFLICT(account_id) DO UPDATE SET access_key_id=EXCLUDED.access_key_id,secret_ciphertext=EXCLUDED.secret_ciphertext,updated_at=now()
+`
+
+type SaveCloudCredentialsParams struct {
+	AccountID        string `json:"account_id"`
+	AccessKeyID      string `json:"access_key_id"`
+	SecretCiphertext string `json:"secret_ciphertext"`
+}
+
+func (q *Queries) SaveCloudCredentials(ctx context.Context, arg SaveCloudCredentialsParams) error {
+	_, err := q.db.Exec(ctx, saveCloudCredentials, arg.AccountID, arg.AccessKeyID, arg.SecretCiphertext)
 	return err
 }
 

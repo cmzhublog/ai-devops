@@ -96,7 +96,7 @@ SMOKE_ORIGIN=https://localhost:9443 node scripts/management-smoke.mjs
 
 资产、项目、审批、站内通知和审计会随基础 Compose 启动。迁移 00003–00006 增加业务数据和内置管理员权限；已有数据库通过 make deploy 增量升级，不清空数据。上线前备份，旧 API 进程停止后再执行迁移和启动新版本。
 
-LDAP 与阿里云默认不启用；使用额外覆盖文件提供只读秘密挂载与专用外部网络，见 [集成说明](integrations.md)。业务管理员的配置步骤见 [操作指南](usage-v1.md)。网站证书仍只放在网关，LDAP CA 与云凭据属于独立信任及秘密边界。
+LDAP 默认不启用，使用覆盖文件提供目录配置与专用外部网络；阿里云直接在云账号页面配置 AK/SK，默认 worker 提供云 API 出口，见 [集成说明](integrations.md)。业务管理员的配置步骤见 [操作指南](usage-v1.md)。网站证书仍只放在网关，LDAP CA 与云凭据属于独立信任及秘密边界。
 
 新增资产生命周期的网关 smoke：
 
@@ -106,3 +106,7 @@ SMOKE_ORIGIN=https://localhost:9443 node scripts/projects-smoke.mjs
 ```
 
 该检查只创建本轮测试资产和 IP，验证编辑、历史、回收、恢复及清理；软删除资产及审计历史保留，测试后不遗留活动资产和 IP。
+
+## 阿里云凭据加密
+
+云账号界面直接录入 AK/SK；迁移 00007 增加独立加密凭据表。`make setup` 首次生成主密钥文件，`make deploy` 仅向 API / worker 挂载；默认 worker 增加云 API 出口网络，数据库仍不映射宿主机端口。主密钥备份、轮换、自定义路径及旧文件引用迁移见[接入指南](integrations.md)。主密钥不能随数据库备份存放，也不能提交到 Git。

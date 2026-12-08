@@ -13,6 +13,7 @@ import (
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/access"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/apperror"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/secretbox"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,13 +23,25 @@ type Service struct {
 	pool   *pgxpool.Pool
 	q      *dbgen.Queries
 	assets *cmdb.Service
+	vault  *secretbox.Keyring
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool, q: dbgen.New(pool), assets: cmdb.NewService(pool)}
 }
+
+// NewServiceWithCredentials enables encrypted AK/SK storage using an external keyring.
+func NewServiceWithCredentials(pool *pgxpool.Pool, vault *secretbox.Keyring) *Service {
+	s := NewService(pool)
+	s.vault = vault
+	return s
+}
 func accountFromRow(r dbgen.FindCloudAccountRow) Account {
-	return Account{ID: r.ID, AccountInput: AccountInput{Code: r.Code, Name: r.Name, CredentialReference: r.CredentialReference, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Region: r.Region, Environment: r.Environment, Enabled: r.Enabled, Version: r.Version}}
+	return Account{
+		ID: r.ID, HasAccessKey: r.HasAccessKey, Code: r.Code, Name: r.Name, AccessKeyID: r.AccessKeyID,
+		CredentialReference: r.CredentialReference, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID,
+		Region: r.Region, Environment: r.Environment, Enabled: r.Enabled, Version: r.Version,
+	}
 }
 func (s *Service) Accounts(ctx context.Context, actor string) ([]Account, error) {
 	scope, err := access.Scope(ctx, s.q, actor, "cloud.account.read")
@@ -51,7 +64,7 @@ func (s *Service) SaveAccount(ctx context.Context, actor, requestID, id string, 
 		id = uuid.NewString()
 	}
 	code := regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`)
-	if !access.ID(id) || !code.MatchString(input.Code) || !code.MatchString(input.CredentialReference) || strings.Contains(input.CredentialReference, "..") || !regexp.MustCompile(`^[a-z][a-z0-9-]{2,40}$`).MatchString(input.Region) || strings.TrimSpace(input.Name) == "" || utf8.RuneCountInString(input.Name) > 80 || !access.ID(input.DepartmentID) || !access.ID(input.ProjectID) || !cmdb.EnvironmentValid(input.Environment) {
+	if !access.ID(id) || !code.MatchString(input.Code) || !regexp.MustCompile(`^[a-z][a-z0-9-]{2,40}$`).MatchString(input.Region) || strings.TrimSpace(input.Name) == "" || utf8.RuneCountInString(input.Name) > 80 || !access.ID(input.DepartmentID) || !access.ID(input.ProjectID) || !cmdb.EnvironmentValid(input.Environment) {
 		return "", apperror.ErrInvalid
 	}
 	err := access.Write(ctx, s.pool, actor, requestID, "cloud.account.manage", id, func(q *dbgen.Queries, _ authorization.Scope) error {
@@ -62,20 +75,45 @@ func (s *Service) SaveAccount(ctx context.Context, actor, requestID, id string, 
 		if project.Archived || project.DepartmentID != input.DepartmentID || project.Environment != input.Environment {
 			return apperror.ErrInvalid
 		}
-		if creating {
-			return q.InsertCloudAccount(ctx, dbgen.InsertCloudAccountParams{ID: id, Code: input.Code, Name: input.Name, CredentialReference: input.CredentialReference, DepartmentID: input.DepartmentID, ProjectID: input.ProjectID, Region: input.Region, Environment: input.Environment})
+
+		var old dbgen.FindCloudAccountRow
+		if !creating {
+			old, err = q.FindCloudAccount(ctx, id)
+			if err != nil {
+				return err
+			}
+			unchangedScope := old.Code == input.Code && old.Region == input.Region && old.DepartmentID == input.DepartmentID && old.ProjectID == input.ProjectID && old.Environment == input.Environment
+			if !unchangedScope {
+				return apperror.ErrInvalid
+			}
+			if err := access.Version(old.Version, input.Version); err != nil {
+				return err
+			}
 		}
-		old, err := q.FindCloudAccount(ctx, id)
+		reference, ciphertext, err := s.prepareCredentials(id, input, old)
 		if err != nil {
 			return err
 		}
-		if old.Code != input.Code || old.Region != input.Region || old.DepartmentID != input.DepartmentID || old.ProjectID != input.ProjectID || old.Environment != input.Environment {
-			return apperror.ErrInvalid
+		if creating {
+			err = q.InsertCloudAccount(ctx, dbgen.InsertCloudAccountParams{
+				ID: id, Code: input.Code, Name: input.Name, CredentialReference: reference,
+				DepartmentID: input.DepartmentID, ProjectID: input.ProjectID, Region: input.Region,
+				Environment: input.Environment, Enabled: input.Enabled,
+			})
+		} else {
+			err = q.UpdateCloudAccount(ctx, dbgen.UpdateCloudAccountParams{
+				ID: id, Name: input.Name, CredentialReference: reference, Enabled: input.Enabled,
+			})
 		}
-		if err := access.Version(old.Version, input.Version); err != nil {
+		if err != nil {
 			return err
 		}
-		return q.UpdateCloudAccount(ctx, dbgen.UpdateCloudAccountParams{ID: id, Name: input.Name, CredentialReference: input.CredentialReference, Enabled: input.Enabled})
+		if ciphertext == "" {
+			return nil
+		}
+		return q.SaveCloudCredentials(ctx, dbgen.SaveCloudCredentialsParams{
+			AccountID: id, AccessKeyID: input.AccessKeyID, SecretCiphertext: ciphertext,
+		})
 	})
 	return id, err
 }
