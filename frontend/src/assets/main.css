@@ -140,6 +140,58 @@ a.nav-entry:hover {
   margin-left: auto;
   font-size: 10px;
 }
+.nav-group {
+  margin-top: 6px;
+}
+.nav-group-toggle {
+  width: 100%;
+  height: 45px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 16px;
+  background: transparent;
+  color: #b9ccdb;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-group-toggle:hover,
+.nav-group-toggle.has-selected {
+  color: white;
+  background: #224762;
+}
+.nav-group-toggle:focus-visible,
+.nav-entry:focus-visible {
+  outline: 2px solid #7ed7dd;
+  outline-offset: -2px;
+}
+.nav-group-toggle > .anticon:first-child {
+  font-size: 17px;
+}
+.nav-group-chevron {
+  margin-left: auto;
+  font-size: 10px;
+  transform: rotate(-90deg);
+}
+.nav-group-chevron.expanded {
+  transform: rotate(0);
+}
+.nav-children {
+  list-style: none;
+  padding: 4px 0 3px 17px;
+  margin: 0 0 0 24px;
+  border-left: 1px solid #345369;
+}
+.nav-entry.nav-child {
+  height: 38px;
+  padding-inline: 13px;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
 .sidebar-note {
   margin: auto 12px 0;
   padding-top: 40px;
@@ -176,6 +228,14 @@ a.nav-entry:hover {
   justify-content: space-between;
   color: #607086;
   font-size: 13px;
+}
+.workspace-breadcrumb {
+  flex: 1;
+  min-width: 0;
+  margin-right: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .breadcrumb-separator {
   color: #b7c2ce;
@@ -578,9 +638,16 @@ a.nav-entry:hover {
     margin: 0 0 18px;
   }
   .sidebar nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
+    display: block;
+    max-height: 50vh;
+    overflow-y: auto;
+  }
+  .nav-group {
+    margin-top: 3px;
+  }
+  .nav-group-toggle {
+    height: 40px;
+    padding-inline: 12px;
   }
   .nav-caption,
   .unavailable,
@@ -711,4 +778,8 @@ a.nav-entry:hover {
   .sidebar-note {
     padding-top: 20px;
   }
+}
+
+.access-denied {
+  padding: 32px;
 }
