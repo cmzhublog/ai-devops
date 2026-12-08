@@ -27,6 +27,9 @@ func TestDepartmentScopesAndAuditRollback(t *testing.T) {
 	if err = s.Bootstrap(ctx, password); err == nil {
 		t.Fatal("bootstrap must not reset existing users")
 	}
+	if err = s.BootstrapIfEmpty(ctx, randomToken()); err != nil {
+		t.Fatal("repeat Compose deployment must preserve existing accounts")
+	}
 	token, session, err := s.Login(ctx, LoginInput{Username: "admin", Password: password}, "source-admin", uuid.NewString())
 	if err != nil {
 		t.Fatal(err)

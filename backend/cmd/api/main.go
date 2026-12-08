@@ -43,6 +43,12 @@ func run(log *slog.Logger) error {
 	if len(os.Args) > 1 {
 		command = os.Args[1]
 	}
+	if command == "probe" {
+		if cfg.UnixSocket == "" {
+			return errors.New("probe requires API_UNIX_SOCKET")
+		}
+		return httpapi.ProbeGateway(ctx, cfg.UnixSocket)
+	}
 	if command == "migrate" {
 		db, err := sql.Open("pgx", cfg.DatabaseURL)
 		if err != nil {
@@ -81,27 +87,40 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if command == "bootstrap" {
+	if command == "bootstrap" || command == "bootstrap-if-empty" {
 		password, err := os.ReadFile(os.Getenv("BOOTSTRAP_PASSWORD_FILE"))
 		if err != nil {
 			return errors.New("BOOTSTRAP_PASSWORD_FILE must refer to a readable private file")
 		}
-		if err := service.Bootstrap(ctx, strings.TrimSpace(string(password))); err != nil {
+		initialize := service.Bootstrap
+		if command == "bootstrap-if-empty" {
+			initialize = service.BootstrapIfEmpty
+		}
+		if err := initialize(ctx, strings.TrimSpace(string(password))); err != nil {
 			return err
 		}
-		log.Info("initial administrator created", "username", "admin")
+		log.Info("administrator initialization checked", "username", "admin")
 		return nil
 	}
 	if command != "serve" {
 		return fmt.Errorf("unknown command: %s", command)
 	}
-	if cfg.Certificate == "" || cfg.PrivateKey == "" {
+	if cfg.UnixSocket == "" && (cfg.Certificate == "" || cfg.PrivateKey == "") {
 		return errors.New("TLS_CERT_FILE and TLS_KEY_FILE are required; plaintext serving is disabled")
 	}
-	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouter(service, auth, cfg.Origins, log), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouter(service, auth, cfg.Origins, log), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
 	serverErr := make(chan error, 1)
-	go func() { serverErr <- server.ListenAndServeTLS(cfg.Certificate, cfg.PrivateKey) }()
-	log.Info("HTTPS API starting", "address", cfg.Address)
+	if cfg.UnixSocket != "" {
+		listener, err := httpapi.ListenGatewaySocket(cfg.UnixSocket)
+		if err != nil {
+			return err
+		}
+		go func() { serverErr <- server.Serve(listener) }()
+		log.Info("gateway API starting", "socket", cfg.UnixSocket)
+	} else {
+		go func() { serverErr <- server.ListenAndServeTLS(cfg.Certificate, cfg.PrivateKey) }()
+		log.Info("HTTPS API starting", "address", cfg.Address)
+	}
 	select {
 	case err := <-serverErr:
 		if !errors.Is(err, http.ErrServerClosed) {

@@ -5,6 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '26.7.0'
+      - run: make deploy
+      - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/smoke.mjs
+      - if: always()
+        run: if [ -f .env ]; then make stop; fi
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -25,7 +36,7 @@ jobs:
           go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
           git diff --exit-code -- internal/platform/dbgen
       - if: always()
-        run: docker compose --env-file .env -f deploy/compose.yaml down
+        run: docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.dev.yaml down
   frontend:
     runs-on: ubuntu-latest
     steps:

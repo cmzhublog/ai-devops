@@ -1,40 +1,90 @@
-# 前后端分离部署说明
+# Docker Compose 网关部署
 
-当前提供开发运行方式和独立镜像构建定义，尚未交付可直接用于生产的完整部署编排。生产启用前需要完成 [实现状态](implementation-status.md) 中列出的功能、安全及运行前置条件。
+当前已在本机部署完整 Compose 栈，统一入口为 [https://localhost:9443](https://localhost:9443)。这是单机部署，证书由网关统一处理；生产上线仍需完成 [实现状态](implementation-status.md) 中的业务、安全与运维前置条件。
 
-## 独立构建
+## 拓扑与访问边界
 
-后端镜像包含 api 与 worker 二进制，以 UID 10001 运行。前端镜像仅发布 Vite 生产产物，由 Nginx 托管，不使用开发或 preview 服务。
-
-```bash
-docker build -t ai-devops-api:local backend
-docker build -t ai-devops-web:local frontend
+```mermaid
+flowchart LR
+    Browser[浏览器] -->|HTTPS 9443| Gateway[Nginx 网关]
+    Gateway -->|专属 Unix Socket| Web[Vue 静态站点]
+    Gateway -->|专属 Unix Socket| API[Go API]
+    API -->|独立内部 TLS| DB[(PostgreSQL)]
+    Worker[维护 Worker] -->|独立内部 TLS| DB
+    Migration[迁移与空库初始化] -->|独立内部 TLS| DB
 ```
 
-部署时挂载经过评审的 Nginx 配置和证书；后端注入私密环境。`deploy/nginx.conf` 是本机预览参考，使用 localhost 证书、host.docker.internal 上游和 9443 端口，不能直接代替生产域名、网络与证书配置。容器访问宿主 API 时，需使 API 监听容器可达的地址，并通过防火墙限制到可信入口。
+只有网关将端口发布到宿主机，默认绑定 `127.0.0.1:9443`。前端容器没有网络，API 不监听 TCP 端口，数据库位于 internal 私有网络；网关不加入数据库网络。网关与前端、API 分别共享专用 Socket 卷，访问限制在当前主机。
 
-前后端可分别发布。推荐公共入口 `/` 托管前端、`/api/v1` 转发 Go API；跨主机或 Pod 的上游始终验证 TLS，按需启用 mTLS，禁止关闭代理证书验证。
+网站证书和私钥只挂载至网关的 `/run/secrets/gateway_cert` 和 `/run/secrets/gateway_key`。API 和前端不持有网站证书。数据库使用另行签发的内部证书和不同私钥，API 与 worker 仅挂载其公开 CA 来验证数据库连接。
 
-## 环境与证书
+API 只有在实际连接来自 Unix Socket 且网关标记 HTTPS 时才接受已终止的 TLS 上下文，伪造普通 TCP 请求的 X-Forwarded-Proto 不能绕过 HTTPS 要求。网关覆盖客户端提供的转发头；Secure Cookie、CSRF、Origin 和对象权限校验继续执行。普通 HTTP 字节仅通过本机 Socket 传递，不经过容器 TCP 网络。
 
-| 后端参数 | 用途 |
+此方案只适用于单机共享文件系统的 Compose。未来跨主机或 Kubernetes 部署，应将上游替换为受验证的 TLS 或 mTLS，而不是跨主机挂载 Socket 或直接开放明文端口。
+
+## 一键启动与日常操作
+
+需要 Docker Compose、Bash、OpenSSL、Python 3，不需要宿主机安装 Go 或 Node.js。
+
+```bash
+make deploy
+```
+
+该命令生成本地配置与证书、构建镜像并依次启动数据库、迁移、空库初始化、前端、API、worker 和网关。依赖健康检查会阻止数据库或 API 未就绪时过早开放网关。migrate、bootstrap、socket-init 成功退出为正常状态。
+
+```bash
+docker compose --env-file .env -f deploy/compose.yaml ps
+docker compose --env-file .env -f deploy/compose.yaml logs --tail=100 gateway api
+make stop
+```
+
+停止命令保留数据库卷。不要对需要保留的数据执行 `down -v`。重复部署不会重置现有用户或管理员密码，已有数据库卷会继续使用。
+
+本地账号为 `admin`，初始密码保存于 `.local/admin-password`，不要提交或分享。浏览器需信任 `.local/certs/ca.crt` 后访问站点；脚本不会修改系统信任，不应通过关闭证书验证访问。开发 CA 和服务证书仅用于本地。
+
+## 自定义域名 端口与证书
+
+在私有 `.env` 中配置以下参数，再执行 `make deploy`：
+
+| 参数 | 默认值或说明 |
 | --- | --- |
-| DATABASE_URL | PostgreSQL URL，强制 sslmode=verify-full，并配置 CA |
-| ALLOWED_ORIGINS | 逗号分隔的准确 HTTPS Origin，不含路径和通配符 |
-| TLS_CERT_FILE 和 TLS_KEY_FILE | API 证书和私钥，运行 UID 必须可读取 |
-| API_ADDRESS | 监听地址，默认 127.0.0.1:8443 |
-| BOOTSTRAP_PASSWORD_FILE | 仅空库初始化命令读取的私密密码文件 |
+| GATEWAY_BIND_ADDRESS | 127.0.0.1；需要对外服务时按网络策略改为指定地址或 0.0.0.0 |
+| GATEWAY_HTTPS_PORT | 9443；生产通常使用 443 |
+| PUBLIC_ORIGIN | https://localhost:9443；须准确包含实际域名及非默认端口 |
+| GATEWAY_CERT_FILE | 默认 .local/certs/server.crt；自定义时建议填写证书链文件的绝对路径 |
+| GATEWAY_KEY_FILE | 默认 .local/certs/server.key；自定义时填写私钥绝对路径 |
 
-生产证书由企业或受信公有 CA 签发，私钥通过秘密服务或只读文件注入。不要把 `.local` 开发密钥复制进镜像，不分发开发 CA 作为生产信任根。部署环境负责证书续期、过期告警和密钥轮换。
+生产证书由企业或受信公有 CA 签发，主机名必须匹配。证书内容不进入镜像；私钥由文件或企业秘密管理系统提供。更新挂载的证书文件后验证 `nginx -t`，再 reload 或重新创建网关。开发 CA 私钥始终只保留在宿主机，不挂载到任何服务。
 
-生产区分数据库迁移身份与业务运行身份，禁止应用使用超级用户，审计表仅允许业务账号追加。迁移单独执行，不让多个 API 启动时竞争改结构。
+设置端口时同时调整 PUBLIC_ORIGIN。后端只允许准确配置的 HTTPS Origin，不支持通配来源。前后端仍可独立构建更新，只是统一由网关提供同源入口。
 
-## 浏览器安全头
+## 秘密与数据
 
-参考配置限制脚本、连接、框架和对象来源。Ant Design Vue 会生成运行时样式，当前 style-src 保留 unsafe-inline；script-src 不允许 unsafe-inline 或 unsafe-eval。如需收紧样式策略，先验证组件库 nonce 支持，不能删除安全策略来修复渲染。
+`.local/compose` 为仅宿主用户可访问的目录，包含定向挂载的数据库 URL、公开 CA 和初始化密码副本。文件以容器可读方式挂载，解决 Linux Compose 文件型 secrets 不重映射 UID 的问题；外围目录保持 0700。数据库 URL 不放入容器环境变量和日志，网关不会挂载数据库凭据，初始化密码只挂载给一次性初始化服务。
 
-生产域名验证全站 HTTPS、证书续期和子域兼容性后再启用 HSTS；localhost 不下发长期 HSTS。Cookie 保持 Secure、HttpOnly、适当 SameSite，写入验证 CSRF 和可信 Origin。
+运行账号和迁移账号当前仍使用开发库专用身份；生产需要分离身份、禁止应用使用超级用户，并限制审计记录为只追加。备份恢复、证书续期、依赖维护和告警仍由部署环境落实。
 
-## 运行验证
+## 开发与验证
 
-上线前验证证书主机名、上游 TLS、Cookie、CORS 和 CSRF、权限范围、限流、请求大小、日志脱敏、备份恢复和最小数据库权限。现有 GitHub Actions 配置尚未在远端运行；镜像定义和配置不代表生产已经就绪。
+完整部署默认不开放数据库端口。宿主机 Go 开发或数据库集成测试可临时启用仅回环地址可用的覆盖配置：
+
+```bash
+make database
+make integration
+```
+
+测试后执行以下命令撤掉开发端口，恢复默认拓扑：
+
+```bash
+docker compose --env-file .env -f deploy/compose.yaml up -d --wait
+```
+
+网关 smoke 需要宿主机 Node.js，仍会严格验证本地证书：
+
+```bash
+SMOKE_ORIGIN=https://localhost:9443 node scripts/smoke.mjs
+```
+
+已验证网关登录、Cookie 与 CSRF、权限列表及退出，另有 Go 测试覆盖伪造转发头拒绝、Unix 连接信任、Socket 路径保护与原有权限隔离。Nginx 的网关及前端健康检查验证配置可加载，真实路由可用性由 smoke 检查确认。
+
+当前样式 CSP 为兼容 Ant Design Vue 运行时样式保留 style-src unsafe-inline；脚本不允许 unsafe-inline 或 unsafe-eval。生产确认全站 HTTPS、证书续期及子域兼容后再启用 HSTS，localhost 不设置长期 HSTS。

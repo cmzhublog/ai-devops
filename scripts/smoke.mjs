@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import https from 'node:https'
 import assert from 'node:assert/strict'
 
-const origin = 'https://localhost:5173'
+const origin = process.env.SMOKE_ORIGIN ?? 'https://localhost:5173'
 const ca = readFileSync(new URL('../.local/certs/ca.crt', import.meta.url))
 const password = readFileSync(new URL('../.local/admin-password', import.meta.url), 'utf8').trim()
 let cookie = ''

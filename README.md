@@ -4,36 +4,34 @@
 
 已实现基础工程、登录退出、持久化安全会话、用户和部门查询及创建、角色定义查询和部门范围 RBAC。完整 V1 仍在开发，具体边界见 [实现状态](docs/implementation-status.md)。
 
-## 本地启动
+## Docker Compose 部署
 
-需要 Go 1.27.4、Node.js 26.7、npm 和运行中的 Docker。首次运行：
+需要 Docker Compose、Bash、OpenSSL 和 Python 3：
 
 ```bash
-make setup
-make database
-make migrate
-make bootstrap
-cd frontend
-npm ci
-cd ..
+make deploy
 ```
 
-分别在终端启动 `make api` 和 `make frontend`。可选执行 `make worker` 清理过期会话与限流记录。
+统一访问 [https://localhost:9443](https://localhost:9443)，网站证书仅挂载网关。网关通过本机 Unix Socket 访问前端与 API，数据库采用独立内部 TLS，默认不发布其他服务端口。重复部署保留已有数据库与账号。
 
-管理台：[https://localhost:5173](https://localhost:5173)。账号 `admin`，初始密码位于本机 `.local/admin-password`，不要提交或分享该文件。bootstrap 只适用于空库，不会重置已有密码。
+账号 `admin`，初始密码位于本机 `.local/admin-password`。浏览器需先信任 `.local/certs/ca.crt`，不要关闭证书验证。脚本不修改系统信任设置。证书、自定义域名、日志和停止操作见 [部署说明](docs/deployment.md)。
 
-setup 生成开发 CA 和私密配置，不修改系统信任。浏览器使用前需自行信任 `.local/certs/ca.crt`，不能关闭证书验证。API、前端代理与数据库均验证证书。开发 CA 有效期 365 天，服务证书 90 天，只用于本地开发。
+## 宿主机开发
 
-本次使用临时 Go 工具链；系统尚无 Go 时可临时执行 `make GO=/tmp/ai-devops-toolchain/go/bin/go api` 等命令。长期开发请安装指定版本。
+可选使用 Go 1.27.4、Node.js 26.7 和 npm 11.19 在宿主机开发：先执行 `make setup database migrate bootstrap`，前端执行 `npm ci`，再分别启动 `make api` 和 `make frontend`，开发入口为 https://localhost:5173。
+
+已有数据库时跳过 bootstrap，它不会重置密码。宿主机开发与 Compose 网关模式分别管理进程，不应把开发服务作为生产入口。
 
 ## 检查与生成
 
 ```bash
+make database
 make test
-node scripts/smoke.mjs
+docker compose --env-file .env -f deploy/compose.yaml up -d --wait
+SMOKE_ORIGIN=https://localhost:9443 node scripts/smoke.mjs
 ```
 
-make test 需要数据库，在独立 schema 执行集成与 race 测试，再执行前端类型、Lint、测试和构建。smoke 需要前后端运行，通过本地 CA 验证真实 HTTPS 代理，不打印凭据。直接 go test 未设置 TEST_DATABASE_URL 时，数据库测试会明确跳过。
+代码检查需要宿主机 Go 和 Node.js。make database 临时开放回环测试端口，make test 在独立 schema 执行集成与 race 测试，再执行前端类型、Lint、测试和构建；之后恢复默认 Compose 配置，撤下测试端口。smoke 需要 Compose 网关运行，通过本地 CA 验证真实 HTTPS 入口，不打印凭据。直接 go test 未设置 TEST_DATABASE_URL 时，数据库测试会明确跳过。
 
 ```bash
 cd frontend

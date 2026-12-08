@@ -6,6 +6,16 @@ mkdir -p .local/certs
 if [[ ! -f .local/certs/ca.crt ]]; then
   openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 -subj '/CN=AI DevOps Local CA' -keyout .local/certs/ca.key -out .local/certs/ca.crt 2>/dev/null
 fi
+if [[ ! -f .local/certs/database.crt ]]; then
+  openssl req -newkey rsa:3072 -nodes -subj '/CN=database' -keyout .local/certs/database.key -out .local/certs/database.csr 2>/dev/null
+  cat > .local/certs/database.ext <<'EOF'
+subjectAltName=DNS:database,DNS:localhost,IP:127.0.0.1
+extendedKeyUsage=serverAuth
+keyUsage=digitalSignature,keyEncipherment
+basicConstraints=CA:FALSE
+EOF
+  openssl x509 -req -in .local/certs/database.csr -CA .local/certs/ca.crt -CAkey .local/certs/ca.key -CAcreateserial -days 90 -sha256 -extfile .local/certs/database.ext -out .local/certs/database.crt 2>/dev/null
+fi
 if [[ ! -f .local/certs/server.crt ]]; then
   openssl req -newkey rsa:3072 -nodes -subj '/CN=localhost' -keyout .local/certs/server.key -out .local/certs/server.csr 2>/dev/null
   cat > .local/certs/server.ext <<'EOF'
@@ -31,4 +41,26 @@ ALLOWED_ORIGINS=https://localhost:5173,https://localhost:9443
 API_ADDRESS=127.0.0.1:8443
 EOF
 fi
+# Bind-mounted Compose secrets keep source permissions on Linux. Readable files
+# stay inside an owner-only directory and are mounted only into their consumers.
+mkdir -p .local/compose
+chmod 700 .local .local/compose
+. ./.env
+POSTGRES_PASSWORD="$POSTGRES_PASSWORD" python3 - <<'PY'
+from pathlib import Path
+from urllib.parse import quote
+import os
+root = Path('.local/compose')
+url = 'postgres://devops:' + quote(os.environ['POSTGRES_PASSWORD'], safe='') + '@database:5432/devops?sslmode=verify-full&sslrootcert=/run/secrets/database_ca'
+def save_secret(name, value):
+    path = root/name
+    if not path.exists() or path.read_bytes() != value:
+        if path.exists():
+            path.chmod(0o600)
+        path.write_bytes(value)
+    path.chmod(0o444)
+save_secret('database-url', (url+'\n').encode())
+save_secret('ca.crt', Path('.local/certs/ca.crt').read_bytes())
+save_secret('admin-password', Path('.local/admin-password').read_bytes())
+PY
 printf '%s\n' 'Local certificates and private configuration are ready. No system trust settings changed.'

@@ -1,0 +1,10 @@
+# Optional loopback-only database access for host Go development and CI tests.
+services:
+  database:
+    networks:
+      - data
+      - test-access
+    ports:
+      - "127.0.0.1:55432:5432"
+networks:
+  test-access: {}

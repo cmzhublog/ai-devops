@@ -14,6 +14,15 @@ import (
 
 // Bootstrap is a local operator command. It cannot reset an existing account.
 func (s *Service) Bootstrap(ctx context.Context, password string) error {
+	return s.bootstrap(ctx, password, false)
+}
+
+// BootstrapIfEmpty preserves existing accounts during repeat Compose deployments.
+func (s *Service) BootstrapIfEmpty(ctx context.Context, password string) error {
+	return s.bootstrap(ctx, password, true)
+}
+
+func (s *Service) bootstrap(ctx context.Context, password string, preserveExisting bool) error {
 	if len(password) < 12 || len(password) > 72 {
 		return errors.New("bootstrap password must contain 12 to 72 bytes")
 	}
@@ -31,6 +40,9 @@ func (s *Service) Bootstrap(ctx context.Context, password string) error {
 			return err
 		}
 		if count > 0 {
+			if preserveExisting {
+				return nil
+			}
 			return errors.New("bootstrap refused: users already exist")
 		}
 		departmentID, userID, roleID := uuid.NewString(), uuid.NewString(), uuid.NewString()

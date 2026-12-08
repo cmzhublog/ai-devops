@@ -1,28 +1,176 @@
 name: ai-devops-local
+x-backend: &backend
+  image: ai-devops-api:local
+  build:
+    context: ../backend
+  environment: &backend-environment
+    DATABASE_URL_FILE: /run/secrets/database_url
+    ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-https://localhost:9443}
+  secrets:
+    - database_url
+    - database_ca
+  networks:
+    - data
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
 services:
+  gateway:
+    image: ai-devops-gateway:local
+    build:
+      context: .
+      dockerfile: gateway.Dockerfile
+    ports:
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_HTTPS_PORT:-9443}:8443"
+    volumes:
+      - api-socket:/run/api:ro
+      - web-socket:/run/web:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    secrets:
+      - gateway_cert
+      - gateway_key
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    image: ai-devops-web:local
+    build:
+      context: ../frontend
+    volumes:
+      - web-socket:/run/web
+      - ./web.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      socket-init:
+        condition: service_completed_successfully
+    network_mode: none
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-environment
+      API_UNIX_SOCKET: /run/api/api.sock
+    volumes:
+      - api-socket:/run/api
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      socket-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "api", "probe"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  worker:
+    <<: *backend
+    entrypoint: ["worker"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
+  migrate:
+    <<: *backend
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      database:
+        condition: service_healthy
+
+  bootstrap:
+    <<: *backend
+    command: ["bootstrap-if-empty"]
+    environment:
+      <<: *backend-environment
+      BOOTSTRAP_PASSWORD_FILE: /run/secrets/bootstrap_password
+    secrets:
+      - database_url
+      - database_ca
+      - bootstrap_password
+    restart: "no"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  socket-init:
+    image: alpine:3.23
+    command: ["sh", "-ec", "chown 10001:10001 /run/api /run/web && chmod 0750 /run/api /run/web"]
+    volumes:
+      - api-socket:/run/api
+      - web-socket:/run/web
+    network_mode: none
+    restart: "no"
+
   database:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     environment:
       POSTGRES_USER: devops
       POSTGRES_DB: devops
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup-local.sh first}
-    ports:
-      - "127.0.0.1:55432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make setup first}
     volumes:
       - database-data:/var/lib/postgresql/data
-      - ../.local/certs:/certs:ro
+    secrets:
+      - database_cert
+      - database_key
     entrypoint:
       - /bin/sh
       - -ec
       - |
-        cp /certs/server.key /tmp/server.key
+        cp /run/secrets/database_key /tmp/server.key
+        cp /run/secrets/database_cert /tmp/server.crt
         chown postgres:postgres /tmp/server.key
         chmod 600 /tmp/server.key
-        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/tmp/server.key
+        chmod 644 /tmp/server.crt
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
+    networks:
+      - data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U devops -d devops"]
       interval: 3s
       timeout: 3s
       retries: 20
+
+networks:
+  data:
+    internal: true
 volumes:
   database-data:
+  api-socket:
+  web-socket:
+secrets:
+  gateway_cert:
+    file: ${GATEWAY_CERT_FILE:-../.local/certs/server.crt}
+  gateway_key:
+    file: ${GATEWAY_KEY_FILE:-../.local/certs/server.key}
+  database_cert:
+    file: ../.local/certs/database.crt
+  database_key:
+    file: ../.local/certs/database.key
+  database_ca:
+    file: ../.local/compose/ca.crt
+  database_url:
+    file: ../.local/compose/database-url
+  bootstrap_password:
+    file: ../.local/compose/admin-password

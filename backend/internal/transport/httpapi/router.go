@@ -78,8 +78,8 @@ func (h *Handler) security(c *gin.Context) {
 			c.AbortWithStatusJSON(500, gin.H{"code": "INTERNAL_ERROR", "message": "服务暂时不可用", "request_id": id})
 		}
 	}()
-	// TLS is terminated by this listener. Spoofed forwarding headers cannot opt out.
-	if c.Request.TLS == nil {
+	// Forwarded HTTPS is accepted only over the gateway's Unix socket transport.
+	if !secureRequest(c.Request) {
 		h.fail(c, apperror.ErrForbidden)
 		return
 	}
