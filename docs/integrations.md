@@ -66,3 +66,13 @@ keyring 使用 JSON，含 `active`（当前写入密钥 ID）和 `keys`（ID 到
 ## 依赖依据
 
 LDAP 客户端使用 [go-ldap/ldap](https://github.com/go-ldap/ldap)，云调用使用[阿里云官方 OpenAPI SDK](https://github.com/aliyun/darabonba-openapi)。实际版本及校验值锁定于 go.mod / go.sum。SDK 间接引入的 WebSocket 依赖固定到 [GO-2026-6278 修复版本](https://pkg.go.dev/vuln/GO-2026-6278)，不能只把它回退到当前稳定标签 v1.5.3。
+
+## ECS IP 信息
+
+ECS 同步补充 `private_ips`（VPC、经典网络及网卡内网 IPv4）、`public_ips`（固定公网 IPv4）、`eip_addresses`（实例 EIP）和 `ipv6_addresses`（网卡 IPv6）。字段来源与附加属性参数依据[阿里云 DescribeInstances](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstances)。不通过解析 RDS 域名猜测其固定 IP。
+
+地址按类型校验、规范化、去重并稳定排序，每类最多 100 个；无地址使用空数组，使下一次确认同步能清除旧观测值。IP 显示于资产列表和详情；公网列合并固定公网与 EIP，详情分别展示。
+
+迁移 00008 发布新的 ECS 模型版本，不修改旧模型和历史快照。旧云资产在再次同步并确认差异时，若原模型不支持网络字段，会在验证完整合并属性后升级到兼容模型；业务名称、生命周期和公共运维信息保留。自定义模型不兼容时拒绝提交，不能以丢弃属性的方式强制升级。
+
+已有资产不会凭空补出 IP。请在“云同步与差异”对相应账号运行 ECS 同步，预览并确认 UPDATE 差异，再刷新资产中心。若有上一轮未确认的任务，先完成或取消后再启动。此处是云端 IP 观测值，不自动创建或释放 IPAM 地址分配记录。

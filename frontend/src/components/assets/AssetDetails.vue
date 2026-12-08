@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetAddressList from './AssetAddressList.vue'
 import { onScopeDispose, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -85,6 +86,34 @@ onScopeDispose(() => active?.abort())
             asset.description || '—'
           }}</DescriptionsItem></Descriptions
         >
+        <h3>IP 信息</h3>
+        <Descriptions :column="1" bordered>
+          <DescriptionsItem label="内网 IP"
+            ><AssetAddressList
+              :attributes="asset.attributes"
+              :fields="['private_ips']"
+          /></DescriptionsItem>
+          <DescriptionsItem label="公网 IP"
+            ><AssetAddressList
+              :attributes="asset.attributes"
+              :fields="['public_ips']"
+          /></DescriptionsItem>
+          <DescriptionsItem label="弹性公网 IP（EIP）"
+            ><AssetAddressList
+              :attributes="asset.attributes"
+              :fields="['eip_addresses']"
+          /></DescriptionsItem>
+          <DescriptionsItem label="IPv6"
+            ><AssetAddressList
+              :attributes="asset.attributes"
+              :fields="['ipv6_addresses']"
+          /></DescriptionsItem>
+        </Descriptions>
+        <p class="muted">
+          未采集到地址显示
+          —；已有云资产需重新同步并确认差异后更新。此处为云端观测值，独立于 IPAM
+          手工分配记录。
+        </p>
         <h3>类型属性</h3>
         <Descriptions :column="1" bordered
           ><DescriptionsItem

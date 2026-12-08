@@ -115,7 +115,11 @@ func (c *Connector) Discover(ctx context.Context, scope extension.DiscoveryScope
 	if err != nil {
 		return extension.DiscoveryPage{}, errors.New("cloud client configuration failed")
 	}
-	result, err := sdk.CallApi(&openapi.Params{Action: dara.String(c.action), Version: dara.String(c.version), Protocol: dara.String("HTTPS"), Pathname: dara.String("/"), Method: dara.String("POST"), AuthType: dara.String("AK"), BodyType: dara.String("json"), ReqBodyType: dara.String("formData"), Style: dara.String("RPC")}, &openapi.OpenApiRequest{Query: map[string]*string{"RegionId": dara.String(scope.Region), "PageNumber": dara.String(strconv.Itoa(int(page))), "PageSize": dara.String("100")}}, &dara.RuntimeOptions{Autoretry: dara.Bool(false), ReadTimeout: dara.Int(25000), ConnectTimeout: dara.Int(5000)})
+	query := map[string]*string{"RegionId": dara.String(scope.Region), "PageNumber": dara.String(strconv.Itoa(int(page))), "PageSize": dara.String("100")}
+	if c.service == "ecs" {
+		query["AdditionalAttributes.1"] = dara.String("NETWORK_PRIMARY_ENI_IP")
+	}
+	result, err := sdk.CallApi(&openapi.Params{Action: dara.String(c.action), Version: dara.String(c.version), Protocol: dara.String("HTTPS"), Pathname: dara.String("/"), Method: dara.String("POST"), AuthType: dara.String("AK"), BodyType: dara.String("json"), ReqBodyType: dara.String("formData"), Style: dara.String("RPC")}, &openapi.OpenApiRequest{Query: query}, &dara.RuntimeOptions{Autoretry: dara.Bool(false), ReadTimeout: dara.Int(25000), ConnectTimeout: dara.Int(5000)})
 	if err != nil {
 		return extension.DiscoveryPage{}, errors.New("provider request failed")
 	}
@@ -172,6 +176,13 @@ func (c *Connector) normalize(body map[string]any, region string, page int32) (e
 		}
 		// Nested ECS VPC data is copied by an explicit field mapping.
 		if c.service == "ecs" {
+			addresses, err := ecsAddresses(raw)
+			if err != nil {
+				return extension.DiscoveryPage{}, err
+			}
+			for key, value := range addresses {
+				attributes[key] = value
+			}
 			if vpc, ok := raw["VpcAttributes"].(map[string]any); ok {
 				for from, to := range map[string]string{"VpcId": "vpc_id", "VSwitchId": "vswitch_id"} {
 					if value, ok := vpc[from].(string); ok && len(value) <= 256 {

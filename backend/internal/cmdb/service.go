@@ -443,6 +443,25 @@ func (s *Service) ApplyCloud(ctx context.Context, tx pgx.Tx, actor, id, name, ty
 		for key, value := range attributes {
 			input.Attributes[key] = value
 		}
+
+		// Upgrade only when the old schema cannot hold newly collected ECS network fields.
+		// Validation of the complete merged record prevents loss of custom business attributes.
+		if typeCode == "ecs" {
+			model, err := q.FindAssetTypeVersion(ctx, input.TypeVersionID)
+			if err != nil {
+				return "", err
+			}
+			if err := validateAttributes(model.Schema, input.Attributes); err != nil {
+				networkModel, err := q.FindAssetTypeVersion(ctx, "00000000-0000-4002-8000-000000000001")
+				if err != nil {
+					return "", err
+				}
+				if err := validateAttributes(networkModel.Schema, input.Attributes); err != nil {
+					return "", err
+				}
+				input.TypeVersionID = networkModel.VersionID
+			}
+		}
 	}
 	if err := saveAsset(ctx, q, scope, actor, id, input, creating, "cloud"); err != nil {
 		return "", err

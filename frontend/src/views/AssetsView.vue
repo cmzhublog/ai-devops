@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetAddressList from '../components/assets/AssetAddressList.vue'
 import { onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -135,6 +136,9 @@ const columns = [
   { title: '资产编码', dataIndex: 'code' },
   { title: '名称', dataIndex: 'name' },
   { title: '类型', dataIndex: 'type_name' },
+  { title: '内网 IP', key: 'private_ips', width: 180 },
+  { title: '公网 IP / EIP', key: 'public_ips', width: 180 },
+  { title: 'IPv6', key: 'ipv6_addresses', width: 220 },
   { title: '环境', dataIndex: 'environment' },
   { title: '状态', key: 'status' },
   { title: '操作', key: 'actions', width: 210 },
@@ -205,8 +209,23 @@ function selectType(value: unknown) {
           showSizeChanger: false,
           onChange: (p: number) => (page = p),
         }"
-        :scroll="{ x: 900 }"
+        :scroll="{ x: 1500 }"
         ><template #bodyCell="{ column, record }"
+          ><template
+            v-if="
+              column.key === 'private_ips' ||
+              column.key === 'public_ips' ||
+              column.key === 'ipv6_addresses'
+            "
+          >
+            <AssetAddressList
+              :attributes="record.attributes"
+              :fields="
+                column.key === 'public_ips'
+                  ? ['public_ips', 'eip_addresses']
+                  : [column.key]
+              "
+            /> </template
           ><template v-if="column.key === 'status'"
             ><Tag>{{ record.status }}</Tag></template
           ><Space v-if="column.key === 'actions'"

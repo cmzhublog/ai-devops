@@ -97,13 +97,18 @@ func TestCloudPreviewFencingMergeAndMissingSafety(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Simulate a pre-upgrade cloud asset using the original immutable ECS schema.
+	if _, err := pool.Exec(ctx, "UPDATE assets SET type_version_id='00000000-0000-4001-8000-000000000001' WHERE id=$1", asset.ID); err != nil {
+		t.Fatal(err)
+	}
+	asset.TypeVersionID = "00000000-0000-4001-8000-000000000001"
 	asset.Metadata["business_owner"] = "人工业务负责人"
 	asset.Reason = "业务信息维护"
 	if _, err := assets.SaveAsset(ctx, actor, uuid.NewString(), asset.ID, asset.AssetInput); err != nil {
 		t.Fatal(err)
 	}
 	registry["ecs"] = discoveryFunc(func(context.Context, extension.DiscoveryScope, int32) (extension.DiscoveryPage, error) {
-		return extension.DiscoveryPage{Resources: []extension.DiscoveredResource{{ExternalID: "i-one", Name: "云端重命名", Attributes: map[string]any{"instance_id": "i-one", "cpu": float64(4)}}}}, nil
+		return extension.DiscoveryPage{Resources: []extension.DiscoveredResource{{ExternalID: "i-one", Name: "云端重命名", Attributes: map[string]any{"instance_id": "i-one", "cpu": float64(4), "private_ips": []string{"10.0.0.8"}, "public_ips": []string{}, "eip_addresses": []string{"192.0.2.8"}, "ipv6_addresses": []string{}}}}}, nil
 	})
 	job = enqueue()
 	if err := ProcessOne(ctx, pool, registry); err != nil {
@@ -123,6 +128,13 @@ func TestCloudPreviewFencingMergeAndMissingSafety(t *testing.T) {
 	updated, err := assets.Asset(ctx, actor, asset.ID)
 	if err != nil || updated.Metadata["business_owner"] != "人工业务负责人" || updated.Attributes["cpu"] != float64(4) || updated.Name != "云资源" {
 		t.Fatal("cloud update overwrote business-owned fields", err)
+	}
+	if updated.TypeVersionID != "00000000-0000-4002-8000-000000000001" {
+		t.Fatal("legacy ECS model was not upgraded during confirmed apply")
+	}
+	private, ok := updated.Attributes["private_ips"].([]any)
+	if !ok || len(private) != 1 || private[0] != "10.0.0.8" {
+		t.Fatal("confirmed cloud IP was not persisted")
 	}
 	// Lost leases fence old workers even when the provider eventually returns.
 	registry["ecs"] = discoveryFunc(func(context.Context, extension.DiscoveryScope, int32) (extension.DiscoveryPage, error) {
