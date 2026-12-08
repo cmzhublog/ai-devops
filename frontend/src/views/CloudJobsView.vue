@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CloudSchedulesPanel from '../components/cloud/CloudSchedulesPanel.vue'
 import { onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -50,7 +51,8 @@ let previewController: AbortController | undefined
 onScopeDispose(() => previewController?.abort())
 onMounted(async () => {
   await reload()
-  if (!can('run')) return
+  if (!can('run') && !props.capabilities.includes('cloud.schedule.manage'))
+    return
   try {
     accounts.value = (await listCloudAccounts(controller.signal)).items
   } catch (cause) {
@@ -128,6 +130,7 @@ function cancel(job: CloudJob) {
 }
 const columns = [
   { title: '账号', dataIndex: 'name' },
+  { title: '来源计划（空为手动）', dataIndex: 'schedule_name' },
   { title: '资源类型', dataIndex: 'type_code' },
   { title: '状态', key: 'status' },
   { title: '分页', dataIndex: 'page' },
@@ -162,6 +165,11 @@ function closePreview() {
         >启动同步</Button
       >
     </div>
+    <CloudSchedulesPanel
+      :accounts="accounts"
+      :can-manage="capabilities.includes('cloud.schedule.manage')"
+      :can-run="can('run')"
+    />
     <Alert v-if="error" :message="error" type="error" />
     <div class="surface table-surface">
       <div class="table-toolbar">
@@ -209,7 +217,7 @@ function closePreview() {
       @ok="enqueue"
       ><p>
         同一账号和类型在完成或放弃当前预览前不能启动新任务。首次同步需要有效项目归属与
-        worker 凭据引用。
+        worker 可用的 AK/SK 凭据。
       </p>
       <Select
         v-model:value="account"

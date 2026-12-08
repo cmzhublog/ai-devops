@@ -510,8 +510,8 @@ func (q *Queries) ListCloudDiffs(ctx context.Context, arg ListCloudDiffsParams) 
 }
 
 const listCloudJobs = `-- name: ListCloudJobs :many
-SELECT j.id::text AS id,j.account_id::text AS account_id,a.name,j.type_code,j.status,j.page,j.attempts,j.error_code,j.version,j.created_at,j.finished_at
-FROM cloud_sync_jobs j JOIN cloud_accounts a ON a.id=j.account_id WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) ORDER BY j.created_at DESC,j.id LIMIT 100
+SELECT j.id::text AS id,j.account_id::text AS account_id,a.name,COALESCE(s.name,'')::text AS schedule_name,j.type_code,j.status,j.page,j.attempts,j.error_code,j.version,j.created_at,j.finished_at
+FROM cloud_sync_jobs j JOIN cloud_accounts a ON a.id=j.account_id LEFT JOIN cloud_sync_schedules s ON s.id=j.schedule_id WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) ORDER BY j.created_at DESC,j.id LIMIT 100
 `
 
 type ListCloudJobsParams struct {
@@ -520,17 +520,18 @@ type ListCloudJobsParams struct {
 }
 
 type ListCloudJobsRow struct {
-	ID         string             `json:"id"`
-	AccountID  string             `json:"account_id"`
-	Name       string             `json:"name"`
-	TypeCode   string             `json:"type_code"`
-	Status     string             `json:"status"`
-	Page       int32              `json:"page"`
-	Attempts   int32              `json:"attempts"`
-	ErrorCode  string             `json:"error_code"`
-	Version    int32              `json:"version"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+	ID           string             `json:"id"`
+	AccountID    string             `json:"account_id"`
+	Name         string             `json:"name"`
+	ScheduleName string             `json:"schedule_name"`
+	TypeCode     string             `json:"type_code"`
+	Status       string             `json:"status"`
+	Page         int32              `json:"page"`
+	Attempts     int32              `json:"attempts"`
+	ErrorCode    string             `json:"error_code"`
+	Version      int32              `json:"version"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
 }
 
 func (q *Queries) ListCloudJobs(ctx context.Context, arg ListCloudJobsParams) ([]ListCloudJobsRow, error) {
@@ -546,6 +547,7 @@ func (q *Queries) ListCloudJobs(ctx context.Context, arg ListCloudJobsParams) ([
 			&i.ID,
 			&i.AccountID,
 			&i.Name,
+			&i.ScheduleName,
 			&i.TypeCode,
 			&i.Status,
 			&i.Page,

@@ -82,6 +82,7 @@ for (const path of [
   "notifications",
   "cloud/accounts",
   "cloud/jobs",
+  "cloud/schedules",
   "directory/status",
   "audit-events",
 ])

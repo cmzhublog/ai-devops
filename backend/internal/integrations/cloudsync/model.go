@@ -32,17 +32,18 @@ type Account struct {
 	Version             int32  `json:"version"`
 }
 type Job struct {
-	ID         string     `json:"id"`
-	AccountID  string     `json:"account_id"`
-	Name       string     `json:"name"`
-	TypeCode   string     `json:"type_code"`
-	Status     string     `json:"status"`
-	Page       int32      `json:"page"`
-	Attempts   int32      `json:"attempts"`
-	ErrorCode  string     `json:"error_code"`
-	Version    int32      `json:"version"`
-	CreatedAt  time.Time  `json:"created_at"`
-	FinishedAt *time.Time `json:"finished_at"`
+	ScheduleName string     `json:"schedule_name"`
+	ID           string     `json:"id"`
+	AccountID    string     `json:"account_id"`
+	Name         string     `json:"name"`
+	TypeCode     string     `json:"type_code"`
+	Status       string     `json:"status"`
+	Page         int32      `json:"page"`
+	Attempts     int32      `json:"attempts"`
+	ErrorCode    string     `json:"error_code"`
+	Version      int32      `json:"version"`
+	CreatedAt    time.Time  `json:"created_at"`
+	FinishedAt   *time.Time `json:"finished_at"`
 }
 type Diff struct {
 	ID              string         `json:"id"`

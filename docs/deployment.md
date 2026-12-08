@@ -110,3 +110,9 @@ SMOKE_ORIGIN=https://localhost:9443 node scripts/projects-smoke.mjs
 ## 阿里云凭据加密
 
 云账号界面直接录入 AK/SK；迁移 00007 增加独立加密凭据表。`make setup` 首次生成主密钥文件，`make deploy` 仅向 API / worker 挂载；默认 worker 增加云 API 出口网络，数据库仍不映射宿主机端口。主密钥备份、轮换、自定义路径及旧文件引用迁移见[接入指南](integrations.md)。主密钥不能随数据库备份存放，也不能提交到 Git。
+
+## 云同步定时调度
+
+迁移 00009 增加持久化计划、触发记录与任务来源，给内置平台管理员补充 `cloud.schedule.manage`。现有 worker 每轮检查到期计划，不新增部署服务。默认不创建计划，新增页面配置也默认停用；详细权限和调度策略见[接入指南](integrations.md)。
+
+可执行 `SMOKE_ORIGIN=https://localhost:9443 node scripts/cloud-schedules-smoke.mjs` 验证定时配置 CRUD。脚本仅使用已有账号上未配置计划的资源类型，创建的计划保持停用并在结束时软删除；无可用范围时明确跳过，不会启动云请求。

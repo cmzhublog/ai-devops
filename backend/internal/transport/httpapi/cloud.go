@@ -8,6 +8,11 @@ import (
 )
 
 func (h *Handler) registerCloud(r *gin.RouterGroup) {
+	r.GET("/cloud/schedules", h.cloudSchedules)
+	r.POST("/cloud/schedules", h.saveCloudSchedule)
+	r.PUT("/cloud/schedules/:id", h.saveCloudSchedule)
+	r.DELETE("/cloud/schedules/:id", h.deleteCloudSchedule)
+	r.GET("/cloud/schedules/:id/runs", h.cloudScheduleRuns)
 	r.GET("/cloud/accounts", h.cloudAccounts)
 	r.POST("/cloud/accounts", h.saveCloudAccount)
 	r.PUT("/cloud/accounts/:id", h.saveCloudAccount)
@@ -75,4 +80,28 @@ func (h *Handler) cancelCloudJob(c *gin.Context) {
 		return
 	}
 	h.noContent(c, h.cloud.Cancel(c.Request.Context(), actor(c), requestID(c), c.Param("id"), input.Version))
+}
+
+func (h *Handler) cloudSchedules(c *gin.Context) {
+	items, err := h.cloud.Schedules(c.Request.Context(), actor(c))
+	h.items(c, items, err)
+}
+func (h *Handler) saveCloudSchedule(c *gin.Context) {
+	var input cloudsync.ScheduleInput
+	if !h.decode(c, &input) {
+		return
+	}
+	id, err := h.cloud.SaveSchedule(c.Request.Context(), actor(c), requestID(c), c.Param("id"), input)
+	h.saved(c, id, err)
+}
+func (h *Handler) deleteCloudSchedule(c *gin.Context) {
+	version, ok := h.deleteVersion(c)
+	if !ok {
+		return
+	}
+	h.noContent(c, h.cloud.DeleteSchedule(c.Request.Context(), actor(c), requestID(c), c.Param("id"), version))
+}
+func (h *Handler) cloudScheduleRuns(c *gin.Context) {
+	items, err := h.cloud.ScheduleRuns(c.Request.Context(), actor(c), c.Param("id"))
+	h.items(c, items, err)
 }

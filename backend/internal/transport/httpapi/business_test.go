@@ -113,7 +113,7 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 	if err := json.Unmarshal(login["user"], &user); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/asset-types", "/assets", "/asset-groups", "/asset-relation-types", "/ip-addresses", "/projects", "/workflow-templates", "/requests", "/notifications", "/cloud/accounts", "/cloud/jobs", "/directory/status", "/audit-events"} {
+	for _, path := range []string{"/asset-types", "/assets", "/asset-groups", "/asset-relation-types", "/ip-addresses", "/projects", "/workflow-templates", "/requests", "/notifications", "/cloud/accounts", "/cloud/jobs", "/cloud/schedules", "/directory/status", "/audit-events"} {
 		call("GET", path, nil, 200, "")
 	}
 	group := field(call("POST", "/groups", identity.GroupInput{Code: "http-ops", Name: "运维支持", MemberIDs: []string{}}, 201, ""), "id")
@@ -131,6 +131,29 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 	project := field(call("POST", "/projects", map[string]any{"code": "http-project", "name": "HTTPS 项目", "department_id": user.DepartmentID, "owner_id": user.ID, "support_group_id": group, "environment": "development", "archived": false}, 201, ""), "id")
 	cloudInput := cloudsync.AccountInput{Code: "http-cloud", Name: "HTTP 加密凭据", AccessKeyID: "TestAccessKeyID0001", AccessKeySecret: "TestSecret0000000001", DepartmentID: user.DepartmentID, ProjectID: project, Region: "cn-hangzhou", Environment: "development", Enabled: false}
 	cloudID := field(call("POST", "/cloud/accounts", cloudInput, 201, ""), "id")
+
+	scheduleInput := cloudsync.ScheduleInput{Name: "HTTP 定时计划", AccountID: cloudID, TypeCode: "ecs", CronExpression: "0 2 * * *", Timezone: "Asia/Shanghai", Enabled: false}
+	scheduleID := field(call("POST", "/cloud/schedules", scheduleInput, 201, ""), "id")
+	schedulesResponse := call("GET", "/cloud/schedules", nil, 200, "")
+	var plans []cloudsync.Schedule
+	if err := json.Unmarshal(schedulesResponse["items"], &plans); err != nil || len(plans) != 1 || plans[0].NextRunAt != nil {
+		t.Fatal("paused schedule contract invalid", err)
+	}
+	scheduleInput.Version = 1
+	scheduleInput.Enabled = true
+	call("PUT", "/cloud/schedules/"+scheduleID, scheduleInput, 409, "")
+	scheduleInput.Enabled = false
+	scheduleInput.CronExpression = "0 * * * *"
+	call("PUT", "/cloud/schedules/"+scheduleID, scheduleInput, 200, "")
+	call("PUT", "/cloud/schedules/"+scheduleID, scheduleInput, 409, "")
+	call("GET", "/cloud/schedules/"+scheduleID+"/runs", nil, 200, "")
+	call("DELETE", "/cloud/schedules/"+scheduleID, nil, 204, "2")
+	scheduleInput.CronExpression = "0 * * * * *"
+	invalidSchedule := call("POST", "/cloud/schedules", scheduleInput, 400, "")
+	var scheduleErrors map[string]string
+	if err := json.Unmarshal(invalidSchedule["field_errors"], &scheduleErrors); err != nil || scheduleErrors["cron_expression"] == "" {
+		t.Fatal("invalid cron lacked field guidance", err)
+	}
 	publicCloud := call("GET", "/cloud/accounts", nil, 200, "")
 	if bytes.Contains(publicCloud["items"], []byte(cloudInput.AccessKeySecret)) || bytes.Contains(publicCloud["items"], []byte("access_key_secret")) {
 		t.Fatal("HTTPS response leaked SK")

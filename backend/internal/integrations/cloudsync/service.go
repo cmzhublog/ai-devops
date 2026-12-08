@@ -152,7 +152,7 @@ func (s *Service) Jobs(ctx context.Context, actor string) ([]Job, error) {
 	}
 	items := []Job{}
 	for _, r := range rows {
-		j := Job{ID: r.ID, AccountID: r.AccountID, Name: r.Name, TypeCode: r.TypeCode, Status: r.Status, Page: r.Page, Attempts: r.Attempts, ErrorCode: r.ErrorCode, Version: r.Version, CreatedAt: r.CreatedAt.Time}
+		j := Job{ScheduleName: r.ScheduleName, ID: r.ID, AccountID: r.AccountID, Name: r.Name, TypeCode: r.TypeCode, Status: r.Status, Page: r.Page, Attempts: r.Attempts, ErrorCode: r.ErrorCode, Version: r.Version, CreatedAt: r.CreatedAt.Time}
 		if r.FinishedAt.Valid {
 			t := r.FinishedAt.Time
 			j.FinishedAt = &t

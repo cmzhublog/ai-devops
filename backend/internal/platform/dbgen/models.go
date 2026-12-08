@@ -127,6 +127,15 @@ type CloudObservation struct {
 	Attributes []byte `json:"attributes"`
 }
 
+type CloudScheduleRun struct {
+	ID           string             `json:"id"`
+	ScheduleID   string             `json:"schedule_id"`
+	ScheduledFor pgtype.Timestamptz `json:"scheduled_for"`
+	TriggeredAt  pgtype.Timestamptz `json:"triggered_at"`
+	Result       string             `json:"result"`
+	JobID        pgtype.UUID        `json:"job_id"`
+}
+
 type CloudSyncDiff struct {
 	ID              string      `json:"id"`
 	JobID           string      `json:"job_id"`
@@ -155,6 +164,22 @@ type CloudSyncJob struct {
 	Version         int32              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
+	ScheduleID      pgtype.UUID        `json:"schedule_id"`
+}
+
+type CloudSyncSchedule struct {
+	ID             string             `json:"id"`
+	Name           string             `json:"name"`
+	AccountID      string             `json:"account_id"`
+	TypeCode       string             `json:"type_code"`
+	CronExpression string             `json:"cron_expression"`
+	Timezone       string             `json:"timezone"`
+	Enabled        bool               `json:"enabled"`
+	ActorID        string             `json:"actor_id"`
+	NextRunAt      pgtype.Timestamptz `json:"next_run_at"`
+	Version        int32              `json:"version"`
+	DeletedAt      pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type Department struct {

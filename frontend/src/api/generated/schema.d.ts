@@ -970,6 +970,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cloud/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 定时同步计划列表 */
+        get: operations["listCloudSchedules"];
+        put?: never;
+        /** 创建定时同步计划（默认建议停用） */
+        post: operations["createCloudSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 编辑或启停定时同步计划 */
+        put: operations["updateCloudSchedule"];
+        post?: never;
+        /** 删除定时计划并保留执行记录 */
+        delete: operations["deleteCloudSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud/schedules/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 最近 100 条定时触发记录（保留 90 天） */
+        get: operations["listCloudScheduleRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1546,6 +1599,8 @@ export interface components {
             version: number;
             created_at: string;
             finished_at: string | null;
+            /** @description 定时计划名称，手动任务为空。 */
+            schedule_name: string;
         };
         CloudDiff: {
             /** Format: uuid */
@@ -1574,6 +1629,53 @@ export interface components {
             items: components["schemas"]["CloudDiff"][];
             pending: number;
             missing: components["schemas"]["CloudMissing"][];
+        };
+        CloudScheduleInput: {
+            name: string;
+            /** Format: uuid */
+            account_id: string;
+            /** @enum {string} */
+            type_code: "ecs" | "rds";
+            /** @description 五段标准 Cron：分 时 日 月 周；不支持秒或 @every。 */
+            cron_expression: string;
+            /** @description IANA 时区，例如 Asia/Shanghai、UTC。 */
+            timezone: string;
+            enabled: boolean;
+            version?: number;
+        };
+        CloudSchedule: {
+            name: string;
+            /** Format: uuid */
+            account_id: string;
+            /** @enum {string} */
+            type_code: "ecs" | "rds";
+            /** @description 五段标准 Cron：分 时 日 月 周；不支持秒或 @every。 */
+            cron_expression: string;
+            /** @description IANA 时区，例如 Asia/Shanghai、UTC。 */
+            timezone: string;
+            enabled: boolean;
+            version: number;
+            /** Format: uuid */
+            id: string;
+            account_name: string;
+            actor_name: string;
+            /** Format: date-time */
+            next_run_at: string | null;
+            /** Format: date-time */
+            last_triggered_at: string | null;
+            last_result: string;
+        };
+        CloudScheduleRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            scheduled_for: string;
+            /** Format: date-time */
+            triggered_at: string;
+            /** @enum {string} */
+            result: "ENQUEUED" | "SKIPPED_BUSY" | "SKIPPED_ACCOUNT" | "SKIPPED_SCOPE" | "INVALID_SCHEDULE";
+            job_id: string;
+            job_status: string;
         };
     };
     responses: {
@@ -4391,6 +4493,170 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listCloudSchedules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CloudSchedule"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createCloudSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloudScheduleInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateCloudSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloudScheduleInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteCloudSchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listCloudScheduleRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CloudScheduleRun"][];
+                    };
+                };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];

@@ -58,3 +58,33 @@ export const cloudErrors: Record<string, string> = {
   discovery_limit: '超出单轮 5000 条限制',
   lease_exhausted: '多次运行中断，需要新建同步任务',
 }
+
+export type CloudSchedule = components['schemas']['CloudSchedule']
+export type CloudScheduleInput = components['schemas']['CloudScheduleInput']
+export type CloudScheduleRun = components['schemas']['CloudScheduleRun']
+export const listCloudSchedules = (signal?: AbortSignal) =>
+  request<{ items: CloudSchedule[] }>('/cloud/schedules', { signal })
+export const saveCloudSchedule = (
+  id: string | undefined,
+  input: CloudScheduleInput,
+) =>
+  request<{ id: string }>(id ? `/cloud/schedules/${id}` : '/cloud/schedules', {
+    method: id ? 'PUT' : 'POST',
+    body: JSON.stringify(input),
+  })
+export const deleteCloudSchedule = (schedule: CloudSchedule) =>
+  request<void>(`/cloud/schedules/${schedule.id}`, {
+    method: 'DELETE',
+    headers: { 'If-Match': String(schedule.version) },
+  })
+export const listCloudScheduleRuns = (id: string, signal?: AbortSignal) =>
+  request<{ items: CloudScheduleRun[] }>(`/cloud/schedules/${id}/runs`, {
+    signal,
+  })
+export const scheduleResultLabels: Record<string, string> = {
+  ENQUEUED: '已创建同步任务',
+  SKIPPED_BUSY: '跳过：已有运行中或待确认任务',
+  SKIPPED_ACCOUNT: '跳过：账号停用或项目归档',
+  SKIPPED_SCOPE: '跳过：执行身份停用或权限失效',
+  INVALID_SCHEDULE: '配置无效，计划已停用',
+}

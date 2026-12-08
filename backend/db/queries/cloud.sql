@@ -10,8 +10,8 @@ UPDATE cloud_accounts SET name=$2,credential_reference=$3,enabled=$4,version=ver
 -- name: InsertCloudJob :exec
 INSERT INTO cloud_sync_jobs(id,account_id,type_code,actor_id,account_snapshot) VALUES($1,$2,$3,$4,$5);
 -- name: ListCloudJobs :many
-SELECT j.id::text AS id,j.account_id::text AS account_id,a.name,j.type_code,j.status,j.page,j.attempts,j.error_code,j.version,j.created_at,j.finished_at
-FROM cloud_sync_jobs j JOIN cloud_accounts a ON a.id=j.account_id WHERE (sqlc.arg(all_scope)::boolean OR a.department_id=ANY(sqlc.arg(departments)::uuid[])) ORDER BY j.created_at DESC,j.id LIMIT 100;
+SELECT j.id::text AS id,j.account_id::text AS account_id,a.name,COALESCE(s.name,'')::text AS schedule_name,j.type_code,j.status,j.page,j.attempts,j.error_code,j.version,j.created_at,j.finished_at
+FROM cloud_sync_jobs j JOIN cloud_accounts a ON a.id=j.account_id LEFT JOIN cloud_sync_schedules s ON s.id=j.schedule_id WHERE (sqlc.arg(all_scope)::boolean OR a.department_id=ANY(sqlc.arg(departments)::uuid[])) ORDER BY j.created_at DESC,j.id LIMIT 100;
 -- name: FindCloudJob :one
 SELECT id::text,account_id::text,type_code,actor_id::text,account_snapshot,status,page,attempts,fencing_token,lease_until,run_after,error_code,version,created_at,finished_at FROM cloud_sync_jobs WHERE id=$1 FOR UPDATE;
 -- name: ClaimCloudJob :one

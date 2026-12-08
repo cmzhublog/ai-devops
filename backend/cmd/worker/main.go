@@ -57,11 +57,14 @@ func run(log *slog.Logger) error {
 			err = workflow.ProcessNotifications(attempt, pool)
 		}
 		if err == nil {
+			err = cloudsync.ProcessSchedules(attempt, pool, time.Now())
+		}
+		if err == nil {
 			err = cloudsync.ProcessOne(attempt, pool, cloudRegistry)
 		}
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			log.Error("expired authentication cleanup failed")
+			log.Error("maintenance cycle failed")
 		}
 		select {
 		case <-ctx.Done():
