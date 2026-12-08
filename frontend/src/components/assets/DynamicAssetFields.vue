@@ -48,6 +48,7 @@ function complex(key: string, value: string) {
     :key="field.key"
     :label="field.title"
     :required="field.required"
+    :extra="field.hint"
   >
     <Select
       v-if="field.options.length"

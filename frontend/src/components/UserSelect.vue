@@ -3,15 +3,28 @@ import { computed, shallowRef, watch } from 'vue'
 import { Select } from 'ant-design-vue'
 import { getUser, listUsers, type UserRecord } from '../api/identity'
 import { useRemoteList } from '../composables/useRemoteList'
-const props = defineProps<{ value: string[]; multiple?: boolean }>()
+const props = defineProps<{
+  value: string[]
+  multiple?: boolean
+  departmentId?: string
+  activeOnly?: boolean
+  disabled?: boolean
+  placeholder?: string
+}>()
 const emit = defineEmits<{ 'update:value': [value: string[]] }>()
 const search = shallowRef('')
 const known = shallowRef<UserRecord[]>([])
 const { items, pending, error, reload } = useRemoteList<UserRecord>(
-  async (signal) => (await listUsers(1, signal, search.value, 100)).items,
+  async (signal) =>
+    (
+      await listUsers(1, signal, search.value, 100, {
+        departmentId: props.departmentId,
+        activeOnly: props.activeOnly,
+      })
+    ).items,
 )
 watch(
-  search,
+  [search, () => props.departmentId, () => props.activeOnly],
   (_, __, cleanup) => {
     const timer = setTimeout(reload, 200)
     cleanup(() => clearTimeout(timer))
@@ -35,10 +48,19 @@ watch(
 )
 const options = computed(() => {
   const combined = new Map(
-    [...known.value, ...items.value].map((user) => [
-      user.id,
-      { value: user.id, label: `${user.display_name}（${user.username}）` },
-    ]),
+    [...known.value, ...items.value]
+      .filter(
+        (user) =>
+          (!props.departmentId || user.department_id === props.departmentId) &&
+          (!props.activeOnly || user.active),
+      )
+      .map((user) => [
+        user.id,
+        {
+          value: user.id,
+          label: `${user.display_name}（${user.username}） · ${user.department_name}${user.active ? '' : ' · 已停用'}`,
+        },
+      ]),
   )
   for (const id of props.value)
     if (!combined.has(id)) combined.set(id, { value: id, label: id })
@@ -63,7 +85,8 @@ function change(value: unknown) {
     show-search
     :filter-option="false"
     allow-clear
-    placeholder="搜索姓名或登录账号"
+    :disabled="disabled"
+    :placeholder="placeholder ?? '搜索姓名或登录账号'"
     @search="search = $event"
     @change="change"
   />

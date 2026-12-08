@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue'
 import {
   Alert,
@@ -182,16 +183,19 @@ const columns = [
           label="编码"
           name="code"
           :rules="[{ required: true, pattern: /^[a-zA-Z0-9_.-]{3,64}$/ }]"
+          :extra="inputHints.code"
           ><Input v-model:value="form.code" :disabled="!!editing" /></FormItem
         ><FormItem
           label="名称"
           name="name"
           :rules="[{ required: true, whitespace: true }]"
+          :extra="inputHints.name"
           ><Input v-model:value="form.name" :maxlength="80" /></FormItem
         ><FormItem
           label="凭据引用（文件名称，不含 .json）"
           name="credential_reference"
           :rules="[{ required: true, pattern: /^[a-zA-Z0-9_.-]{3,64}$/ }]"
+          :extra="inputHints.credentialReference"
           ><Input
             v-model:value="form.credential_reference"
             placeholder="aliyun-production-readonly" /></FormItem
@@ -211,7 +215,11 @@ const columns = [
                 }))
             "
             @change="projectChanged" /></FormItem
-        ><FormItem label="地域" name="region" :rules="[{ required: true }]"
+        ><FormItem
+          label="地域"
+          name="region"
+          :rules="[{ required: true }]"
+          :extra="inputHints.region"
           ><Input
             v-model:value="form.region"
             :disabled="!!editing"

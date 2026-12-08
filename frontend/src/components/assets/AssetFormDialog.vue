@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../../validation/inputHints'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -150,12 +151,14 @@ async function save() {
               message: '请输入 3–64 位有效编码',
             },
           ]"
+          :extra="inputHints.code"
           ><Input v-model:value="form.code" :disabled="!!record"
         /></FormItem>
         <FormItem
           label="资产名称"
           name="name"
           :rules="[{ required: true, whitespace: true }]"
+          :extra="inputHints.name"
           ><Input v-model:value="form.name" :maxlength="80"
         /></FormItem>
         <FormItem
@@ -180,6 +183,7 @@ async function save() {
           label="负责部门"
           name="department_id"
           :rules="[{ required: true }]"
+          :extra="'请选择已建立且在当前授权范围内的部门。'"
           ><Select
             v-model:value="form.department_id"
             :disabled="!!record"
@@ -230,6 +234,7 @@ async function save() {
         label="变更原因"
         name="reason"
         :rules="[{ required: true, whitespace: true }]"
+        :extra="inputHints.reason"
         ><Input v-model:value="form.reason" :maxlength="500"
       /></FormItem>
       <div class="form-actions">

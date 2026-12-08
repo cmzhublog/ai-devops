@@ -1020,6 +1020,10 @@ export interface components {
             message: string;
             /** Format: uuid */
             request_id: string;
+            /** @description 面向用户的字段错误提示；键为请求字段名，不包含底层数据库错误或敏感值。 */
+            field_errors?: {
+                [key: string]: string;
+            };
         };
         LoginInput: {
             username: string;
@@ -1267,16 +1271,22 @@ export interface components {
             id: string;
         };
         ProjectInput: {
+            /** @description 英文字母、数字、下划线、短横线或点，不含空格和中文；创建后不可修改 */
             code: string;
+            /** @description 支持中文，去除首尾空白后非空 */
             name: string;
             /** Format: uuid */
             department_id: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description 必须是所选负责部门的启用用户
+             */
             owner_id: string;
             /** Format: uuid */
             support_group_id: string;
             /** @enum {string} */
             environment: "development" | "testing" | "staging" | "production";
+            /** @description 新建时必须为 false；创建后可归档 */
             archived: boolean;
             version?: number;
         };
@@ -1853,6 +1863,10 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 q?: string;
+                /** @description 按主部门筛选，仍受调用者读取范围限制 */
+                department_id?: string;
+                /** @description 仅返回启用用户 */
+                active_only?: boolean;
             };
             header?: never;
             path?: never;

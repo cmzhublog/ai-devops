@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue'
 import {
   Alert,
@@ -151,16 +152,19 @@ const columns = [
           label="编码"
           name="code"
           :rules="[{ required: true, pattern: /^[a-zA-Z0-9_.-]{3,64}$/ }]"
+          :extra="inputHints.code"
           ><Input v-model:value="form.code" :disabled="!!editing" /></FormItem
         ><FormItem
           label="名称"
           name="name"
           :rules="[{ required: true, whitespace: true }]"
+          :extra="inputHints.name"
           ><Input v-model:value="form.name" :maxlength="80" /></FormItem
         ><FormItem
           label="负责部门"
           name="department_id"
           :rules="[{ required: true }]"
+          :extra="'请选择已建立且在当前授权范围内的部门。'"
           ><Select
             v-model:value="form.department_id"
             :options="departments.map((d) => ({ value: d.id, label: d.name }))"

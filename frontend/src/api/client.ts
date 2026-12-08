@@ -3,6 +3,7 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly requestId = '',
+    public readonly fieldErrors: Readonly<Record<string, string>> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -60,7 +61,17 @@ export async function request<T>(
         ? detail.request_id
         : ''
     if (response.status === 401 && path !== '/auth/login') onUnauthorized?.()
-    throw new ApiError(code, message, id)
+    const fields: Record<string, string> = {}
+    if (
+      'field_errors' in detail &&
+      detail.field_errors &&
+      typeof detail.field_errors === 'object' &&
+      !Array.isArray(detail.field_errors)
+    ) {
+      for (const [field, value] of Object.entries(detail.field_errors))
+        if (typeof value === 'string') fields[field] = value
+    }
+    throw new ApiError(code, message, id, fields)
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

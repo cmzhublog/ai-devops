@@ -99,6 +99,17 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 		call("GET", path, nil, 200, "")
 	}
 	group := field(call("POST", "/groups", identity.GroupInput{Code: "http-ops", Name: "运维支持", MemberIDs: []string{}}, 201, ""), "id")
+	wrongDepartment := field(call("POST", "/departments", identity.CreateDepartmentInput{Name: "其他负责部门"}, 201, ""), "id")
+	badProject := call("POST", "/projects", map[string]any{"code": "th_project", "name": "泰国项目", "department_id": wrongDepartment, "owner_id": user.ID, "support_group_id": group, "environment": "development", "archived": false}, 400, "")
+	var fieldErrors map[string]string
+	if err := json.Unmarshal(badProject["field_errors"], &fieldErrors); err != nil || fieldErrors["owner_id"] == "" || len(fieldErrors) != 1 {
+		t.Fatal("project owner mismatch did not return precise field error", err)
+	}
+	filtered := call("GET", "/users?department_id="+wrongDepartment+"&active_only=true", nil, 200, "")
+	var filteredTotal int64
+	if err := json.Unmarshal(filtered["total"], &filteredTotal); err != nil || filteredTotal != 0 {
+		t.Fatal("HTTP department user filter ignored", err)
+	}
 	project := field(call("POST", "/projects", map[string]any{"code": "http-project", "name": "HTTPS 项目", "department_id": user.DepartmentID, "owner_id": user.ID, "support_group_id": group, "environment": "development", "archived": false}, 201, ""), "id")
 	input := cmdb.AssetInput{Code: "http-ecs", Name: "HTTPS 云资源", TypeVersionID: "00000000-0000-4001-8000-000000000001", DepartmentID: user.DepartmentID, ProjectID: project, Environment: "development", Status: "registered", Description: "契约验证", Metadata: map[string]any{}, Attributes: map[string]any{"instance_id": "i-https"}, Reason: "登记"}
 	asset := field(call("POST", "/assets", input, 201, ""), "id")

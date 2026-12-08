@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -84,9 +85,13 @@ async function save() {
         :rules="[
           { required: true, whitespace: true, message: '请输入部门名称' },
         ]"
+        :extra="inputHints.name"
         ><Input v-model:value="form.name" :maxlength="80"
       /></FormItem>
-      <FormItem label="上级部门" name="parent_id"
+      <FormItem
+        label="上级部门"
+        name="parent_id"
+        :extra="'留空为顶级部门；不能选择本部门或其下级部门。'"
         ><Select v-model:value="form.parent_id" :options="options"
       /></FormItem>
       <p class="muted">

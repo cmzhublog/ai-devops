@@ -184,7 +184,18 @@ func (s *Service) Users(ctx context.Context, actor string, page, pageSize int32)
 	return s.SearchUsers(ctx, actor, page, pageSize, "")
 }
 
+type UserFilter struct {
+	DepartmentID string
+	ActiveOnly   bool
+}
+
 func (s *Service) SearchUsers(ctx context.Context, actor string, page, pageSize int32, search string) ([]UserRecord, int64, error) {
+	return s.SearchUsersFiltered(ctx, actor, page, pageSize, search, UserFilter{})
+}
+func (s *Service) SearchUsersFiltered(ctx context.Context, actor string, page, pageSize int32, search string, filter UserFilter) ([]UserRecord, int64, error) {
+	if filter.DepartmentID != "" && !validID(filter.DepartmentID) {
+		return nil, 0, apperror.ErrInvalid
+	}
 	if len(search) > 100 {
 		return nil, 0, apperror.ErrInvalid
 	}
@@ -192,11 +203,11 @@ func (s *Service) SearchUsers(ctx context.Context, actor string, page, pageSize 
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.queries.ListUsers(ctx, dbgen.ListUsersParams{Search: search, AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs, Limit: pageSize, Offset: (page - 1) * pageSize})
+	rows, err := s.queries.ListUsers(ctx, dbgen.ListUsersParams{FilterDepartment: filter.DepartmentID, ActiveOnly: filter.ActiveOnly, Search: search, AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs, Limit: pageSize, Offset: (page - 1) * pageSize})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list users: %w", err)
 	}
-	total, err := s.queries.CountUsers(ctx, dbgen.CountUsersParams{Search: search, AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs})
+	total, err := s.queries.CountUsers(ctx, dbgen.CountUsersParams{FilterDepartment: filter.DepartmentID, ActiveOnly: filter.ActiveOnly, Search: search, AllDepartments: scope.All, DepartmentIds: scope.DepartmentIDs})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count users: %w", err)
 	}

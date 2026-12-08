@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue'
 import {
   Alert,
@@ -215,11 +216,13 @@ const columns = [
             label="编码"
             name="code"
             :rules="[{ required: true, pattern: /^[a-zA-Z0-9_.-]{3,64}$/ }]"
+            :extra="inputHints.code"
             ><Input v-model:value="form.code" :disabled="!!editing" /></FormItem
           ><FormItem
             label="名称"
             name="name"
             :rules="[{ required: true, whitespace: true }]"
+            :extra="'1–120 个字符，不能全为空白。'"
             ><Input
               v-model:value="form.name"
               :disabled="!!editing"
@@ -253,7 +256,9 @@ const columns = [
               @update:value="
                 form.project_id = typeof $event === 'string' ? $event : ''
               " /></FormItem
-          ><FormItem label="路由优先级（越大越优先）"
+          ><FormItem
+            label="路由优先级（越大越优先）"
+            :extra="'0–1000 的整数，数值越大越优先；同优先级同时命中会阻止提交。'"
             ><InputNumber
               v-model:value="form.priority"
               :min="0"
@@ -312,7 +317,9 @@ const columns = [
                   { value: 'any', label: '或签：任意一人同意' },
                   { value: 'all', label: '会签：所有有效参与人同意' },
                 ]" /></FormItem
-            ><FormItem label="超时提醒（小时）"
+            ><FormItem
+              label="超时提醒（小时）"
+              :extra="'1–720 小时的整数；超时只提醒，不自动审批。'"
               ><InputNumber
                 v-model:value="step.timeout_hours"
                 :min="1"

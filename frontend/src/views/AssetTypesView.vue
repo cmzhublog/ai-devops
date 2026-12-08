@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { onMounted, shallowRef } from 'vue'
 import {
   Alert,
@@ -166,12 +167,12 @@ const columns = [
       ><Alert v-if="formError" :message="formError" type="error" /><Form
         layout="vertical"
         @finish="save"
-        ><FormItem label="编码"
+        ><FormItem label="编码" :extra="inputHints.code"
           ><Input
             v-model:value="code"
             :disabled="!!editing"
             :maxlength="64" /></FormItem
-        ><FormItem label="名称"
+        ><FormItem label="名称" :extra="inputHints.name"
           ><Input
             v-model:value="name"
             :disabled="!!editing"

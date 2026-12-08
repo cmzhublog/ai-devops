@@ -14,16 +14,26 @@ import (
 const countUsers = `-- name: CountUsers :one
 SELECT count(*) FROM users WHERE deleted_at IS NULL AND ($1::boolean OR department_id::text = ANY($2::text[]))
 AND ($3::text='' OR username ILIKE '%'||$3::text||'%' OR display_name ILIKE '%'||$3::text||'%')
+AND ($4::text='' OR department_id=NULLIF($4::text,'')::uuid)
+AND (NOT $5::boolean OR active)
 `
 
 type CountUsersParams struct {
-	AllDepartments bool     `json:"all_departments"`
-	DepartmentIds  []string `json:"department_ids"`
-	Search         string   `json:"search"`
+	AllDepartments   bool     `json:"all_departments"`
+	DepartmentIds    []string `json:"department_ids"`
+	Search           string   `json:"search"`
+	FilterDepartment string   `json:"filter_department"`
+	ActiveOnly       bool     `json:"active_only"`
 }
 
 func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUsers, arg.AllDepartments, arg.DepartmentIds, arg.Search)
+	row := q.db.QueryRow(ctx, countUsers,
+		arg.AllDepartments,
+		arg.DepartmentIds,
+		arg.Search,
+		arg.FilterDepartment,
+		arg.ActiveOnly,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -354,15 +364,19 @@ SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS de
 FROM users u JOIN departments d ON d.id = u.department_id
 WHERE u.deleted_at IS NULL AND ($3::boolean OR u.department_id::text = ANY($4::text[]))
 AND ($5::text='' OR u.username ILIKE '%'||$5::text||'%' OR u.display_name ILIKE '%'||$5::text||'%')
+AND ($6::text='' OR u.department_id=NULLIF($6::text,'')::uuid)
+AND (NOT $7::boolean OR u.active)
 ORDER BY u.created_at, u.id LIMIT $1 OFFSET $2
 `
 
 type ListUsersParams struct {
-	Limit          int32    `json:"limit"`
-	Offset         int32    `json:"offset"`
-	AllDepartments bool     `json:"all_departments"`
-	DepartmentIds  []string `json:"department_ids"`
-	Search         string   `json:"search"`
+	Limit            int32    `json:"limit"`
+	Offset           int32    `json:"offset"`
+	AllDepartments   bool     `json:"all_departments"`
+	DepartmentIds    []string `json:"department_ids"`
+	Search           string   `json:"search"`
+	FilterDepartment string   `json:"filter_department"`
+	ActiveOnly       bool     `json:"active_only"`
 }
 
 type ListUsersRow struct {
@@ -383,6 +397,8 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 		arg.AllDepartments,
 		arg.DepartmentIds,
 		arg.Search,
+		arg.FilterDepartment,
+		arg.ActiveOnly,
 	)
 	if err != nil {
 		return nil, err

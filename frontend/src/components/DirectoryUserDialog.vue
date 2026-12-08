@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -71,11 +72,13 @@ async function submit() {
         label="LDAP 登录名"
         name="username"
         :rules="[{ required: true, pattern: /^[a-zA-Z0-9_.-]{3,64}$/ }]"
+        :extra="inputHints.username"
         ><Input v-model:value="form.username" :maxlength="64" /></FormItem
       ><FormItem
         label="负责部门"
         name="department_id"
         :rules="[{ required: true }]"
+        :extra="'请选择已建立且在当前授权范围内的部门。'"
         ><Select
           v-model:value="form.department_id"
           :options="departments.map((d) => ({ value: d.id, label: d.name }))"

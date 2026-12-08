@@ -102,6 +102,7 @@ LDAP 与阿里云默认不启用；使用额外覆盖文件提供只读秘密挂
 
 ```bash
 SMOKE_ORIGIN=https://localhost:9443 node scripts/assets-smoke.mjs
+SMOKE_ORIGIN=https://localhost:9443 node scripts/projects-smoke.mjs
 ```
 
 该检查只创建本轮测试资产和 IP，验证编辑、历史、回收、恢复及清理；软删除资产及审计历史保留，测试后不遗留活动资产和 IP。

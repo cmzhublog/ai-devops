@@ -30,9 +30,10 @@ export const listUsers = (
   signal?: AbortSignal,
   search = '',
   pageSize = 20,
+  filter: { departmentId?: string; activeOnly?: boolean } = {},
 ) =>
   request<UserPage>(
-    `/users?page=${page}&page_size=${pageSize}&q=${encodeURIComponent(search)}`,
+    `/users?page=${page}&page_size=${pageSize}&q=${encodeURIComponent(search)}&department_id=${encodeURIComponent(filter.departmentId ?? '')}&active_only=${filter.activeOnly ?? false}`,
     { signal },
   )
 export const listRoles = (signal?: AbortSignal) =>

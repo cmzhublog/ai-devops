@@ -63,6 +63,38 @@ describe('API security boundary', () => {
     },
   )
 
+  it('preserves safe server field errors for inline form feedback', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'INVALID_INPUT',
+            message: '业务负责人必须属于所选部门',
+            request_id: 'validation-request',
+            field_errors: {
+              owner_id: '业务负责人必须属于所选部门',
+              ignored: { unexpected: true },
+            },
+          }),
+          { status: 400 },
+        ),
+      ),
+    )
+    const failure: unknown = await request('/projects', {
+      method: 'POST',
+      body: '{}',
+    }).catch((cause: unknown) => cause)
+    expect(failure).toBeInstanceOf(ApiError)
+    if (failure instanceof ApiError) {
+      expect(failure.code).toBe('INVALID_INPUT')
+      expect(failure.requestId).toBe('validation-request')
+      expect(failure.fieldErrors).toEqual({
+        owner_id: '业务负责人必须属于所选部门',
+      })
+    }
+  })
+
   it('rejects plaintext and external API paths before sending credentials', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

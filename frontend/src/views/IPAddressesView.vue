@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue'
 import {
   Alert,
@@ -161,11 +162,16 @@ const columns = [
           label="网络空间 / VPC"
           name="network_space"
           :rules="[{ required: true, whitespace: true }]"
+          :extra="inputHints.networkSpace"
           ><Input
             v-model:value="form.network_space"
             :disabled="!!editing"
             :maxlength="100" /></FormItem
-        ><FormItem label="IP 地址" name="address" :rules="[{ required: true }]"
+        ><FormItem
+          label="IP 地址"
+          name="address"
+          :rules="[{ required: true }]"
+          :extra="inputHints.ip"
           ><Input
             v-model:value="form.address"
             :disabled="!!editing"
@@ -174,6 +180,7 @@ const columns = [
           label="负责部门"
           name="department_id"
           :rules="[{ required: true }]"
+          :extra="'请选择已建立且在当前授权范围内的部门。'"
           ><Select
             v-model:value="form.department_id"
             :options="departments.map((d) => ({ value: d.id, label: d.name }))"
@@ -183,7 +190,7 @@ const columns = [
           ><AssetSelect
             v-model:value="selected"
             :department-id="form.department_id" /></FormItem
-        ><FormItem label="用途"
+        ><FormItem label="用途" :extra="'可选，最多 500 字节。'"
           ><Input v-model:value="form.purpose" :maxlength="500"
         /></FormItem>
         <div class="form-actions">

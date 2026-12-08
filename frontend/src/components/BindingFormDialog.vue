@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -158,11 +159,12 @@ async function save() {
         label="范围部门"
         name="department_id"
         :rules="[{ required: true, message: '请选择部门' }]"
+        :extra="'请选择已建立且在当前授权范围内的部门。'"
         ><Select
           v-model:value="form.department_id"
           :options="departmentOptions"
       /></FormItem>
-      <FormItem label="有效期（留空为长期）"
+      <FormItem label="有效期（留空为长期）" :extra="inputHints.expires"
         ><Input v-model:value="form.expires" type="datetime-local"
       /></FormItem>
       <p class="muted">

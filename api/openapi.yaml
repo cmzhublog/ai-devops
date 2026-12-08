@@ -511,6 +511,24 @@
               "type": "string",
               "maxLength": 100
             }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "按主部门筛选，仍受调用者读取范围限制"
+          },
+          {
+            "name": "active_only",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "仅返回启用用户"
           }
         ],
         "summary": "分页查询授权范围内的用户"
@@ -5897,6 +5915,13 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "field_errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "面向用户的字段错误提示；键为请求字段名，不包含底层数据库错误或敏感值。"
           }
         },
         "required": [
@@ -6810,10 +6835,17 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "type": "string"
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9_.-]{3,64}$",
+            "description": "英文字母、数字、下划线、短横线或点，不含空格和中文；创建后不可修改"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "支持中文，去除首尾空白后非空"
           },
           "department_id": {
             "type": "string",
@@ -6821,7 +6853,8 @@
           },
           "owner_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "必须是所选负责部门的启用用户"
           },
           "support_group_id": {
             "type": "string",
@@ -6837,7 +6870,8 @@
             ]
           },
           "archived": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "新建时必须为 false；创建后可归档"
           },
           "version": {
             "type": "integer",

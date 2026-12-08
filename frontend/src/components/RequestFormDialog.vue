@@ -109,6 +109,7 @@ async function save() {
         label="标题"
         name="title"
         :rules="[{ required: true, whitespace: true }]"
+        :extra="'1–120 个字符，不能全为空白。'"
         ><Input v-model:value="form.title" :maxlength="120"
       /></FormItem>
       <div class="form-grid">
@@ -153,7 +154,7 @@ async function save() {
           ><Input
             v-model:value="form.form.asset_type"
             :maxlength="100" /></FormItem
-        ><FormItem label="数量"
+        ><FormItem label="数量" :extra="'1–1000 的整数，不支持小数。'"
           ><InputNumber
             v-model:value="form.form.quantity"
             :min="1"

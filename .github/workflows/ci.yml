@@ -16,6 +16,7 @@ jobs:
       - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/smoke.mjs
       - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/management-smoke.mjs
       - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/assets-smoke.mjs
+      - run: SMOKE_ORIGIN=https://localhost:9443 node scripts/projects-smoke.mjs
       - if: always()
         run: if [ -f .env ]; then make stop; fi
   backend:

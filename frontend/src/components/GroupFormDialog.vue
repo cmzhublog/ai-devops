@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -75,15 +76,20 @@ async function save() {
             message: '请输入合法编码',
           },
         ]"
+        :extra="inputHints.code"
         ><Input v-model:value="form.code" :disabled="!!record" :maxlength="64"
       /></FormItem>
       <FormItem
         label="用户组名称"
         name="name"
         :rules="[{ required: true, whitespace: true, message: '请输入名称' }]"
+        :extra="inputHints.name"
         ><Input v-model:value="form.name" :maxlength="80"
       /></FormItem>
-      <FormItem label="组内成员" name="member_ids"
+      <FormItem
+        label="组内成员"
+        name="member_ids"
+        :extra="'最多 500 个成员，支持跨部门；变更会撤销相关会话。'"
         ><UserSelect v-model:value="form.member_ids" multiple
       /></FormItem>
       <p class="muted">

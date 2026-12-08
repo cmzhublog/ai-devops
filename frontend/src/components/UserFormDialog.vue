@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -120,6 +121,7 @@ async function save() {
             message: '请输入 3–64 位合法账号',
           },
         ]"
+        :extra="inputHints.username"
         ><Input
           v-model:value="form.username"
           :disabled="editing"
@@ -132,12 +134,14 @@ async function save() {
         :rules="[
           { required: true, whitespace: true, message: '请输入显示名称' },
         ]"
+        :extra="inputHints.name"
         ><Input v-model:value="form.display_name" :maxlength="80"
       /></FormItem>
       <FormItem
         label="所属部门"
         name="department_id"
         :rules="[{ required: true, message: '请选择部门' }]"
+        :extra="'请选择已建立且在当前授权范围内的部门。'"
         ><Select
           v-model:value="form.department_id"
           :options="departments.map((d) => ({ value: d.id, label: d.name }))"
@@ -150,6 +154,7 @@ async function save() {
         :label="editing ? '重置密码（留空保持不变）' : '初始密码'"
         name="password"
         :rules="[{ required: !editing, validator: validatePassword }]"
+        :extra="inputHints.password"
         ><InputPassword
           v-model:value="form.password"
           autocomplete="new-password"

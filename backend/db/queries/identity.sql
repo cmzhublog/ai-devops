@@ -34,11 +34,15 @@ SELECT u.id::text AS id, u.username, u.display_name, u.department_id::text AS de
 FROM users u JOIN departments d ON d.id = u.department_id
 WHERE u.deleted_at IS NULL AND (sqlc.arg(all_departments)::boolean OR u.department_id::text = ANY(sqlc.arg(department_ids)::text[]))
 AND (sqlc.arg(search)::text='' OR u.username ILIKE '%'||sqlc.arg(search)::text||'%' OR u.display_name ILIKE '%'||sqlc.arg(search)::text||'%')
+AND (sqlc.arg(filter_department)::text='' OR u.department_id=NULLIF(sqlc.arg(filter_department)::text,'')::uuid)
+AND (NOT sqlc.arg(active_only)::boolean OR u.active)
 ORDER BY u.created_at, u.id LIMIT $1 OFFSET $2;
 
 -- name: CountUsers :one
 SELECT count(*) FROM users WHERE deleted_at IS NULL AND (sqlc.arg(all_departments)::boolean OR department_id::text = ANY(sqlc.arg(department_ids)::text[]))
-AND (sqlc.arg(search)::text='' OR username ILIKE '%'||sqlc.arg(search)::text||'%' OR display_name ILIKE '%'||sqlc.arg(search)::text||'%');
+AND (sqlc.arg(search)::text='' OR username ILIKE '%'||sqlc.arg(search)::text||'%' OR display_name ILIKE '%'||sqlc.arg(search)::text||'%')
+AND (sqlc.arg(filter_department)::text='' OR department_id=NULLIF(sqlc.arg(filter_department)::text,'')::uuid)
+AND (NOT sqlc.arg(active_only)::boolean OR active);
 
 -- name: InsertDepartment :exec
 INSERT INTO departments(id, name, parent_id) VALUES(sqlc.arg(id)::uuid, sqlc.arg(name), NULLIF(sqlc.arg(parent_id)::text, '')::uuid);

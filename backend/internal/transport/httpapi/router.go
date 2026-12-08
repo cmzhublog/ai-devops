@@ -10,7 +10,9 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cmzhublog/ai-devops/backend/internal/audit"
@@ -227,7 +229,12 @@ func (h *Handler) users(c *gin.Context) {
 		h.fail(c, apperror.ErrInvalid)
 		return
 	}
-	items, total, err := h.identity.SearchUsers(c.Request.Context(), currentSession(c).User.ID, int32(page), int32(pageSize), c.Query("q"))
+	activeOnly, err := strconv.ParseBool(c.DefaultQuery("active_only", "false"))
+	if err != nil {
+		h.fail(c, apperror.ErrInvalid)
+		return
+	}
+	items, total, err := h.identity.SearchUsersFiltered(c.Request.Context(), currentSession(c).User.ID, int32(page), int32(pageSize), c.Query("q"), identity.UserFilter{DepartmentID: c.Query("department_id"), ActiveOnly: activeOnly})
 	if err != nil {
 		h.fail(c, err)
 		return
@@ -313,7 +320,24 @@ func (h *Handler) fail(c *gin.Context, err error) {
 	if status == 500 {
 		h.log.Error("request failed", "request_id", c.GetString("request_id"))
 	}
-	c.AbortWithStatusJSON(status, gin.H{"code": code, "message": message, "request_id": c.GetString("request_id")})
+	response := gin.H{"code": code, "message": message, "request_id": c.GetString("request_id")}
+	var validation *apperror.ValidationError
+	if errors.As(err, &validation) && (status == 400 || status == 409) {
+		response["field_errors"] = validation.Fields
+		keys := make([]string, 0, len(validation.Fields))
+		for key := range validation.Fields {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		messages := make([]string, 0, len(keys))
+		for _, key := range keys {
+			messages = append(messages, validation.Fields[key])
+		}
+		if len(messages) > 0 {
+			response["message"] = strings.Join(messages, "；")
+		}
+	}
+	c.AbortWithStatusJSON(status, response)
 }
 func currentSession(c *gin.Context) identity.Session {
 	session, ok := c.Request.Context().Value(sessionKey{}).(identity.Session)

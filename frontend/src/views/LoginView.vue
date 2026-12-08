@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { reactive, shallowRef } from 'vue'
 import {
   Alert,
@@ -74,6 +75,7 @@ async function submit() {
             label="登录账号"
             name="username"
             :rules="[{ required: true, message: '请输入登录账号' }]"
+            :extra="inputHints.username"
           >
             <Input
               v-model:value="form.username"
@@ -87,6 +89,7 @@ async function submit() {
             label="登录密码"
             name="password"
             :rules="[{ required: true, message: '请输入密码' }]"
+            :extra="'请输入该账号当前密码，最多 72 字节；LDAP 账号使用目录密码。'"
           >
             <InputPassword
               v-model:value="form.password"

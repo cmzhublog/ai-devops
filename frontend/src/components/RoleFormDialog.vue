@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import {
   Alert,
@@ -83,6 +84,7 @@ async function save() {
             message: '请输入 3–64 位字母、数字或点、下划线、短横线',
           },
         ]"
+        :extra="inputHints.code"
         ><Input v-model:value="form.code" :disabled="!!record" :maxlength="64"
       /></FormItem>
       <FormItem
@@ -91,6 +93,7 @@ async function save() {
         :rules="[
           { required: true, whitespace: true, message: '请输入角色名称' },
         ]"
+        :extra="inputHints.name"
         ><Input v-model:value="form.name" :maxlength="80"
       /></FormItem>
       <FormItem label="操作权限" name="permissions"

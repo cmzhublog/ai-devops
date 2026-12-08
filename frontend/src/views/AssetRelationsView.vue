@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inputHints } from '../validation/inputHints'
 import {
   computed,
   onMounted,
@@ -227,9 +228,9 @@ function openRelation() {
       @ok="saveType"
       ><Alert v-if="error" :message="error" type="error" /><Form
         layout="vertical"
-        ><FormItem label="编码"
+        ><FormItem label="编码" :extra="inputHints.code"
           ><Input v-model:value="typeForm.code" :maxlength="64" /></FormItem
-        ><FormItem label="名称"
+        ><FormItem label="名称" :extra="inputHints.name"
           ><Input v-model:value="typeForm.name" :maxlength="80" /></FormItem
         ><FormItem label="源类型"
           ><Select
