@@ -6830,6 +6830,16 @@
           "updated_by": {
             "type": "string",
             "format": "uuid"
+          },
+          "cloud_account_name": {
+            "type": "string",
+            "readOnly": true,
+            "description": "关联云账号的当前名称；无可信云来源关联时为空，不从资产属性推断。"
+          },
+          "cloud_account_code": {
+            "type": "string",
+            "readOnly": true,
+            "description": "关联云账号编码；只读，不包含 AK/SK 或凭据引用。"
           }
         },
         "required": [
@@ -6852,7 +6862,9 @@
           "deleted_at",
           "created_at",
           "updated_at",
-          "updated_by"
+          "updated_by",
+          "cloud_account_name",
+          "cloud_account_code"
         ]
       },
       "AssetPage": {

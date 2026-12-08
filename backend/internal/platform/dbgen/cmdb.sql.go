@@ -125,30 +125,35 @@ func (q *Queries) DeleteIPAddress(ctx context.Context, id string) error {
 const findAsset = `-- name: FindAsset :one
 SELECT a.id::text AS id,a.code,a.name,a.type_version_id::text AS type_version_id,t.code AS type_code,t.name AS type_name,
  a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
- a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by
-FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id WHERE a.id=$1::uuid
+ a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by,
+ COALESCE(c.name,'')::text AS cloud_account_name,COALESCE(c.code,'')::text AS cloud_account_code
+FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id
+LEFT JOIN external_resource_identities e ON e.asset_id=a.id AND a.source='cloud'
+LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=a.project_id AND c.environment=a.environment WHERE a.id=$1::uuid
 `
 
 type FindAssetRow struct {
-	ID            string             `json:"id"`
-	Code          string             `json:"code"`
-	Name          string             `json:"name"`
-	TypeVersionID string             `json:"type_version_id"`
-	TypeCode      string             `json:"type_code"`
-	TypeName      string             `json:"type_name"`
-	DepartmentID  string             `json:"department_id"`
-	ProjectID     string             `json:"project_id"`
-	Environment   string             `json:"environment"`
-	Status        string             `json:"status"`
-	Description   string             `json:"description"`
-	Metadata      []byte             `json:"metadata"`
-	Attributes    []byte             `json:"attributes"`
-	Source        string             `json:"source"`
-	Version       int32              `json:"version"`
-	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy     string             `json:"updated_by"`
+	ID               string             `json:"id"`
+	Code             string             `json:"code"`
+	Name             string             `json:"name"`
+	TypeVersionID    string             `json:"type_version_id"`
+	TypeCode         string             `json:"type_code"`
+	TypeName         string             `json:"type_name"`
+	DepartmentID     string             `json:"department_id"`
+	ProjectID        string             `json:"project_id"`
+	Environment      string             `json:"environment"`
+	Status           string             `json:"status"`
+	Description      string             `json:"description"`
+	Metadata         []byte             `json:"metadata"`
+	Attributes       []byte             `json:"attributes"`
+	Source           string             `json:"source"`
+	Version          int32              `json:"version"`
+	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy        string             `json:"updated_by"`
+	CloudAccountName string             `json:"cloud_account_name"`
+	CloudAccountCode string             `json:"cloud_account_code"`
 }
 
 func (q *Queries) FindAsset(ctx context.Context, id string) (FindAssetRow, error) {
@@ -174,6 +179,8 @@ func (q *Queries) FindAsset(ctx context.Context, id string) (FindAssetRow, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.CloudAccountName,
+		&i.CloudAccountCode,
 	)
 	return i, err
 }
@@ -683,8 +690,11 @@ func (q *Queries) ListAssetTypes(ctx context.Context) ([]ListAssetTypesRow, erro
 const listAssets = `-- name: ListAssets :many
 SELECT a.id::text AS id,a.code,a.name,a.type_version_id::text AS type_version_id,t.code AS type_code,t.name AS type_name,
  a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
- a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by
+ a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by,
+ COALESCE(c.name,'')::text AS cloud_account_name,COALESCE(c.code,'')::text AS cloud_account_code
 FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id
+LEFT JOIN external_resource_identities e ON e.asset_id=a.id AND a.source='cloud'
+LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=a.project_id AND c.environment=a.environment
 WHERE ($1::boolean OR a.department_id=ANY($2::uuid[]))
 AND ((a.deleted_at IS NOT NULL)=$3::boolean)
 AND ($4::text='' OR a.name ILIKE '%'||$4||'%' OR a.code ILIKE '%'||$4||'%')
@@ -703,25 +713,27 @@ type ListAssetsParams struct {
 }
 
 type ListAssetsRow struct {
-	ID            string             `json:"id"`
-	Code          string             `json:"code"`
-	Name          string             `json:"name"`
-	TypeVersionID string             `json:"type_version_id"`
-	TypeCode      string             `json:"type_code"`
-	TypeName      string             `json:"type_name"`
-	DepartmentID  string             `json:"department_id"`
-	ProjectID     string             `json:"project_id"`
-	Environment   string             `json:"environment"`
-	Status        string             `json:"status"`
-	Description   string             `json:"description"`
-	Metadata      []byte             `json:"metadata"`
-	Attributes    []byte             `json:"attributes"`
-	Source        string             `json:"source"`
-	Version       int32              `json:"version"`
-	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy     string             `json:"updated_by"`
+	ID               string             `json:"id"`
+	Code             string             `json:"code"`
+	Name             string             `json:"name"`
+	TypeVersionID    string             `json:"type_version_id"`
+	TypeCode         string             `json:"type_code"`
+	TypeName         string             `json:"type_name"`
+	DepartmentID     string             `json:"department_id"`
+	ProjectID        string             `json:"project_id"`
+	Environment      string             `json:"environment"`
+	Status           string             `json:"status"`
+	Description      string             `json:"description"`
+	Metadata         []byte             `json:"metadata"`
+	Attributes       []byte             `json:"attributes"`
+	Source           string             `json:"source"`
+	Version          int32              `json:"version"`
+	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy        string             `json:"updated_by"`
+	CloudAccountName string             `json:"cloud_account_name"`
+	CloudAccountCode string             `json:"cloud_account_code"`
 }
 
 func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]ListAssetsRow, error) {
@@ -761,6 +773,8 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]ListA
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
+			&i.CloudAccountName,
+			&i.CloudAccountCode,
 		); err != nil {
 			return nil, err
 		}

@@ -67,6 +67,13 @@
 - 直接 URL 访问无权页面显示权限提示，不挂载业务页面；后端鉴权与部门范围仍是安全边界，导航不能替代服务端授权。
 - 相关行为与限制见[导航交付记录](docs/navigation-delivery.md)，权限映射见[操作指南](docs/usage-v1.md)。
 
+### 云导入资产的账号名称（2026-12-08）
+
+- 资产列表、详情、选择器及导出携带来源云账号当前名称与编码；资产 API 输出 `cloud_account_name`、`cloud_account_code`，输入模型不接受这两个只读字段。
+- 名称通过真实云资源身份关联获取，并校验账号与资产的部门、项目、环境一致；不从可编辑的 `attributes.cloud_account` 推断可信来源。无有效关联显示空值，旧资产无需重同步，账号改名后即时查询展示新名称。
+- 只提供名称和编码，保留资产读取与导出权限、数据范围，不查询或返回 AK/SK 或凭据引用，不修改历史快照。维护时同步 OpenAPI、生成查询及类型。
+- 验证范围见[交付记录](docs/asset-cloud-account-delivery.md)。
+
 ### 仓库与交付约定
 
 - 远程仓库为 `git@github.com:cmzhublog/ai-devops.git`，使用 Git SSH 推送，当前交付分支为 `master`。

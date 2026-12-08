@@ -116,7 +116,7 @@ func (s *Service) RetireType(ctx context.Context, actor, requestID, id string) e
 	})
 }
 func assetFromRow(r dbgen.FindAssetRow) Asset {
-	a := Asset{ID: r.ID, AssetInput: AssetInput{Code: r.Code, Name: r.Name, TypeVersionID: r.TypeVersionID, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Status: r.Status, Description: r.Description, Version: r.Version}, TypeCode: r.TypeCode, TypeName: r.TypeName, Source: r.Source, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, UpdatedBy: r.UpdatedBy}
+	a := Asset{CloudAccountName: r.CloudAccountName, CloudAccountCode: r.CloudAccountCode, ID: r.ID, AssetInput: AssetInput{Code: r.Code, Name: r.Name, TypeVersionID: r.TypeVersionID, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Status: r.Status, Description: r.Description, Version: r.Version}, TypeCode: r.TypeCode, TypeName: r.TypeName, Source: r.Source, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, UpdatedBy: r.UpdatedBy}
 	// JSONB is written only from validated object values.
 	_ = json.Unmarshal(r.Metadata, &a.Metadata)
 	_ = json.Unmarshal(r.Attributes, &a.Attributes)

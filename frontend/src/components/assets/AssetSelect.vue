@@ -43,7 +43,10 @@ const options = computed(() => {
       )
       .map((row) => [
         row.id,
-        { value: row.id, label: `${row.name}（${row.code}）` },
+        {
+          value: row.id,
+          label: `${row.name}（${row.code}）${row.cloud_account_name ? ` · ${row.cloud_account_name}` : ''}`,
+        },
       ]),
   )
   for (const id of props.value)

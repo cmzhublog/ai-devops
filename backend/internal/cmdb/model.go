@@ -35,7 +35,9 @@ type AssetInput struct {
 	Reason        string         `json:"reason"`
 }
 type Asset struct {
-	ID string `json:"id"`
+	CloudAccountName string `json:"cloud_account_name"`
+	CloudAccountCode string `json:"cloud_account_code"`
+	ID               string `json:"id"`
 	AssetInput
 	TypeCode  string     `json:"type_code"`
 	TypeName  string     `json:"type_name"`

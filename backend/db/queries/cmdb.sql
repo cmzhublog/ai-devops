@@ -13,13 +13,19 @@ SELECT count(*) FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_
 -- name: FindAsset :one
 SELECT a.id::text AS id,a.code,a.name,a.type_version_id::text AS type_version_id,t.code AS type_code,t.name AS type_name,
  a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
- a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by
-FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id WHERE a.id=sqlc.arg(id)::uuid;
+ a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by,
+ COALESCE(c.name,'')::text AS cloud_account_name,COALESCE(c.code,'')::text AS cloud_account_code
+FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id
+LEFT JOIN external_resource_identities e ON e.asset_id=a.id AND a.source='cloud'
+LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=a.project_id AND c.environment=a.environment WHERE a.id=sqlc.arg(id)::uuid;
 -- name: ListAssets :many
 SELECT a.id::text AS id,a.code,a.name,a.type_version_id::text AS type_version_id,t.code AS type_code,t.name AS type_name,
  a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
- a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by
+ a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by,
+ COALESCE(c.name,'')::text AS cloud_account_name,COALESCE(c.code,'')::text AS cloud_account_code
 FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id
+LEFT JOIN external_resource_identities e ON e.asset_id=a.id AND a.source='cloud'
+LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=a.project_id AND c.environment=a.environment
 WHERE (sqlc.arg(all_scope)::boolean OR a.department_id=ANY(sqlc.arg(departments)::uuid[]))
 AND ((a.deleted_at IS NOT NULL)=sqlc.arg(deleted)::boolean)
 AND (sqlc.arg(search)::text='' OR a.name ILIKE '%'||sqlc.arg(search)||'%' OR a.code ILIKE '%'||sqlc.arg(search)||'%')

@@ -1235,6 +1235,10 @@ export interface components {
             updated_at: string;
             /** Format: uuid */
             updated_by: string;
+            /** @description 关联云账号的当前名称；无可信云来源关联时为空，不从资产属性推断。 */
+            readonly cloud_account_name: string;
+            /** @description 关联云账号编码；只读，不包含 AK/SK 或凭据引用。 */
+            readonly cloud_account_code: string;
         };
         AssetPage: {
             items: components["schemas"]["Asset"][];

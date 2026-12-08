@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetCloudAccount from './AssetCloudAccount.vue'
 import AssetAddressList from './AssetAddressList.vue'
 import { onScopeDispose, shallowRef, watch } from 'vue'
 import {
@@ -71,21 +72,26 @@ onScopeDispose(() => active?.abort())
     ><Spin :spinning="pending"
       ><Alert v-if="error" :message="error" type="error" />
       <template v-if="asset"
-        ><Descriptions :column="2" bordered
-          ><DescriptionsItem label="名称">{{ asset.name }}</DescriptionsItem
-          ><DescriptionsItem label="编码">{{ asset.code }}</DescriptionsItem
-          ><DescriptionsItem label="类型">{{
+        ><Descriptions :column="2" bordered>
+          <DescriptionsItem label="名称">{{ asset.name }}</DescriptionsItem>
+          <DescriptionsItem label="编码">{{ asset.code }}</DescriptionsItem>
+          <DescriptionsItem label="类型">{{
             asset.type_name
-          }}</DescriptionsItem
-          ><DescriptionsItem label="环境">{{
+          }}</DescriptionsItem>
+          <DescriptionsItem label="环境">{{
             asset.environment
-          }}</DescriptionsItem
-          ><DescriptionsItem label="状态">{{ asset.status }}</DescriptionsItem
-          ><DescriptionsItem label="版本">{{ asset.version }}</DescriptionsItem
-          ><DescriptionsItem label="描述" :span="2">{{
+          }}</DescriptionsItem>
+          <DescriptionsItem label="状态">{{ asset.status }}</DescriptionsItem>
+          <DescriptionsItem label="版本">{{ asset.version }}</DescriptionsItem>
+          <DescriptionsItem label="云账号" :span="2"
+            ><AssetCloudAccount
+              :name="asset.cloud_account_name"
+              :code="asset.cloud_account_code"
+          /></DescriptionsItem>
+          <DescriptionsItem label="描述" :span="2">{{
             asset.description || '—'
-          }}</DescriptionsItem></Descriptions
-        >
+          }}</DescriptionsItem>
+        </Descriptions>
         <h3>IP 信息</h3>
         <Descriptions :column="1" bordered>
           <DescriptionsItem label="内网 IP"

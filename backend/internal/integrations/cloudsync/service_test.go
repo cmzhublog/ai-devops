@@ -97,6 +97,31 @@ func TestCloudPreviewFencingMergeAndMissingSafety(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	if asset.CloudAccountName != "测试账号" || asset.CloudAccountCode != "aliyun-test" {
+		t.Fatal("imported asset is missing its cloud account name")
+	}
+	if _, err := s.SaveAccount(ctx, actor, uuid.NewString(), account, AccountInput{Code: "aliyun-test", Name: "更新后的云账号", CredentialReference: "cloud-readonly", DepartmentID: department, ProjectID: project, Region: "cn-hangzhou", Environment: "development", Enabled: true, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := assets.Asset(ctx, actor, asset.ID)
+	if err != nil || renamed.CloudAccountName != "更新后的云账号" || renamed.Version != asset.Version {
+		t.Fatal("account rename did not update provenance without rewriting asset", err)
+	}
+	for _, export := range []bool{false, true} {
+		page, err := assets.Assets(ctx, actor, cmdb.Filter{Page: 1, PageSize: 100, Search: asset.Code}, export)
+		if err != nil || len(page.Items) != 1 || page.Items[0].CloudAccountName != "更新后的云账号" {
+			t.Fatal("list/export omitted cloud account name", err)
+		}
+	}
+	spoofID, err := assets.SaveAsset(ctx, actor, uuid.NewString(), "", cmdb.AssetInput{Code: "manual-cloud-label", Name: "手动记录", TypeVersionID: asset.TypeVersionID, DepartmentID: department, ProjectID: project, Environment: "development", Status: "registered", Attributes: map[string]any{"instance_id": "i-manual", "cloud_account": "aliyun-test"}, Reason: "来源校验"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spoof, err := assets.Asset(ctx, actor, spoofID)
+	if err != nil || spoof.CloudAccountName != "" || spoof.CloudAccountCode != "" {
+		t.Fatal("manual asset forged trusted cloud provenance", err)
+	}
 	// Simulate a pre-upgrade cloud asset using the original immutable ECS schema.
 	if _, err := pool.Exec(ctx, "UPDATE assets SET type_version_id='00000000-0000-4001-8000-000000000001' WHERE id=$1", asset.ID); err != nil {
 		t.Fatal(err)

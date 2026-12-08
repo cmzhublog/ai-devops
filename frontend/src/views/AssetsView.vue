@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetCloudAccount from '../components/assets/AssetCloudAccount.vue'
 import AssetAddressList from '../components/assets/AssetAddressList.vue'
 import { onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 import {
@@ -136,6 +137,7 @@ const columns = [
   { title: '资产编码', dataIndex: 'code' },
   { title: '名称', dataIndex: 'name' },
   { title: '类型', dataIndex: 'type_name' },
+  { title: '云账号', key: 'cloud_account', width: 190 },
   { title: '内网 IP', key: 'private_ips', width: 180 },
   { title: '公网 IP / EIP', key: 'public_ips', width: 180 },
   { title: 'IPv6', key: 'ipv6_addresses', width: 220 },
@@ -209,9 +211,14 @@ function selectType(value: unknown) {
           showSizeChanger: false,
           onChange: (p: number) => (page = p),
         }"
-        :scroll="{ x: 1500 }"
+        :scroll="{ x: 1700 }"
         ><template #bodyCell="{ column, record }"
-          ><template
+          ><AssetCloudAccount
+            v-if="column.key === 'cloud_account'"
+            :name="record.cloud_account_name"
+            :code="record.cloud_account_code"
+          />
+          <template
             v-if="
               column.key === 'private_ips' ||
               column.key === 'public_ips' ||
