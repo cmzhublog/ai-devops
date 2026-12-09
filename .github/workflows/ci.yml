@@ -71,3 +71,28 @@ jobs:
           npm run test
           npm run build
           npm audit --audit-level=moderate
+
+  kubernetes-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Install pinned kubectl
+        run: |
+          curl --fail --silent --show-error --location -o /tmp/kubectl https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl
+          curl --fail --silent --show-error --location -o /tmp/kubectl.sha256 https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl.sha256
+          cd /tmp
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          chmod +x /tmp/kubectl
+          echo /tmp >> "$GITHUB_PATH"
+      - name: Validate manifests and release guards
+        run: |
+          python3 -m venv .local/k8s-venv
+          .local/k8s-venv/bin/pip install -r deploy/k8s/requirements.txt
+          kubectl kustomize deploy/k8s/overlays/production > /tmp/platform.yaml
+          kubectl kustomize deploy/k8s/addons/postgres > /tmp/postgres.yaml
+          go run github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0 -strict -summary -kubernetes-version 1.35.0 /tmp/platform.yaml /tmp/postgres.yaml
+          .local/k8s-venv/bin/python -m unittest discover -s scripts -p test_deploy_k8s.py

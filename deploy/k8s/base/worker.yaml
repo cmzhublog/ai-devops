@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-devops-worker
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: ai-devops
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: ai-devops
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: worker
+        image: ai-devops-api:release
+        command:
+        - worker
+        envFrom:
+        - configMapRef:
+            name: ai-devops-settings
+        env:
+        - name: DATABASE_URL_FILE
+          value: /run/secrets/database/database-url
+        - name: CLOUD_KEYRING_FILE
+          value: /run/secrets/cloud/keyring.json
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: database-client
+          mountPath: /run/secrets/database
+          readOnly: true
+        - name: tmp-worker
+          mountPath: /tmp
+          readOnly: false
+        - name: cloud-keyring
+          mountPath: /run/secrets/cloud
+          readOnly: true
+      volumes:
+      - name: tmp-worker
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: database-client
+        secret:
+          secretName: ai-devops-database
+          defaultMode: 288
+      - name: cloud-keyring
+        secret:
+          secretName: ai-devops-cloud-keyring
+          defaultMode: 288

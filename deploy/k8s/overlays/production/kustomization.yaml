@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base
+images:
+- name: ai-devops-api
+  newName: registry.example.com/ai-devops/api
+  newTag: REPLACE_WITH_COMMIT
+- name: ai-devops-web
+  newName: registry.example.com/ai-devops/web
+  newTag: REPLACE_WITH_COMMIT
+- name: ai-devops-gateway
+  newName: registry.example.com/ai-devops/gateway
+  newTag: REPLACE_WITH_COMMIT

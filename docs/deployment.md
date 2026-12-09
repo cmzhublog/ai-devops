@@ -118,6 +118,10 @@ SMOKE_ORIGIN=https://localhost:9443 node scripts/projects-smoke.mjs
 可执行 `SMOKE_ORIGIN=https://localhost:9443 node scripts/cloud-schedules-smoke.mjs` 验证定时配置 CRUD。脚本仅使用已有账号上未配置计划的资源类型，创建的计划保持停用并在结束时软删除；无可用范围时明确跳过，不会启动云请求。
 
 
+## Kubernetes 部署
+
+新增 Kustomize 清单和顺序发布流程，见 [Kubernetes 部署指南](kubernetes-deployment.md)。Compose 与 Kubernetes 是独立部署环境，迁移真实数据时需保留数据库、加密 keyring 和机器 CA，不能仅重新初始化。
+
 ## 服务器 Agent A1
 
 本地 Compose 已增加 `agent-control` 与专用 Unix Socket、机器签发 CA 和两个网关入口：9444 仅允许短期令牌注册，9445 强制机器客户端证书。现有管理台保留 9443。受管服务器只主动出站，不新增管理入站端口。控制面与数据库连接保持内部 TLS，网关不进入数据库网络。

@@ -1,0 +1,365 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-devops
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: application
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 600
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: application
+      app.kubernetes.io/part-of: ai-devops
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: ai-devops
+        app.kubernetes.io/component: application
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: gateway
+        image: ai-devops-gateway:release
+        command:
+        - nginx
+        args:
+        - -g
+        - daemon off;
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/nginx.conf
+          readOnly: true
+          subPath: gateway.conf
+        - name: tmp-gateway
+          mountPath: /tmp
+          readOnly: false
+        - name: api-socket
+          mountPath: /run/api
+          readOnly: true
+        - name: web-socket
+          mountPath: /run/web
+          readOnly: true
+        - name: agent-socket
+          mountPath: /run/agent
+          readOnly: true
+        - name: gateway-tls
+          mountPath: /run/secrets/gateway-tls
+          readOnly: true
+        - name: machine-public-ca
+          mountPath: /run/secrets/machine-public-ca
+          readOnly: true
+        readinessProbe:
+          tcpSocket:
+            port: https
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: https
+          periodSeconds: 10
+        ports:
+        - name: https
+          containerPort: 8443
+      - name: web
+        image: ai-devops-web:release
+        command:
+        - nginx
+        args:
+        - -g
+        - daemon off;
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/nginx.conf
+          readOnly: true
+          subPath: web.conf
+        - name: tmp-web
+          mountPath: /tmp
+          readOnly: false
+        - name: web-socket
+          mountPath: /run/web
+          readOnly: false
+        readinessProbe:
+          exec:
+            command:
+            - nginx
+            - -t
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        livenessProbe:
+          exec:
+            command:
+            - nginx
+            - -t
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+      - name: api
+        image: ai-devops-api:release
+        command:
+        - api
+        - serve
+        envFrom:
+        - configMapRef:
+            name: ai-devops-settings
+        env:
+        - name: DATABASE_URL_FILE
+          value: /run/secrets/database/database-url
+        - name: API_UNIX_SOCKET
+          value: /run/api/api.sock
+        - name: CLOUD_KEYRING_FILE
+          value: /run/secrets/cloud/keyring.json
+        - name: AGENT_SERVER_CA_FILE
+          value: /run/secrets/server-trust/ca.crt
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: database-client
+          mountPath: /run/secrets/database
+          readOnly: true
+        - name: tmp-api
+          mountPath: /tmp
+          readOnly: false
+        - name: api-socket
+          mountPath: /run/api
+          readOnly: false
+        - name: cloud-keyring
+          mountPath: /run/secrets/cloud
+          readOnly: true
+        - name: server-trust
+          mountPath: /run/secrets/server-trust
+          readOnly: true
+        readinessProbe:
+          exec:
+            command:
+            - api
+            - probe
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        livenessProbe:
+          exec:
+            command:
+            - api
+            - probe
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        startupProbe:
+          exec:
+            command:
+            - api
+            - probe
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
+      - name: agent-control
+        image: ai-devops-api:release
+        command:
+        - agent-control
+        envFrom:
+        - configMapRef:
+            name: ai-devops-settings
+        env:
+        - name: DATABASE_URL_FILE
+          value: /run/secrets/database/database-url
+        - name: API_UNIX_SOCKET
+          value: /run/agent/agent.sock
+        - name: AGENT_CA_CERT_FILE
+          value: /run/secrets/machine-ca/ca.crt
+        - name: AGENT_CA_KEY_FILE
+          value: /run/secrets/machine-ca/ca.key
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: database-client
+          mountPath: /run/secrets/database
+          readOnly: true
+        - name: tmp-agent-control
+          mountPath: /tmp
+          readOnly: false
+        - name: agent-socket
+          mountPath: /run/agent
+          readOnly: false
+        - name: machine-ca
+          mountPath: /run/secrets/machine-ca
+          readOnly: true
+        readinessProbe:
+          exec:
+            command:
+            - agent-control
+            - probe
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        livenessProbe:
+          exec:
+            command:
+            - agent-control
+            - probe
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        startupProbe:
+          exec:
+            command:
+            - agent-control
+            - probe
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
+      volumes:
+      - name: api-socket
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: web-socket
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: agent-socket
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: tmp-api
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: tmp-agent-control
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: tmp-web
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: tmp-gateway
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: nginx-config
+        configMap:
+          name: ai-devops-nginx
+      - name: database-client
+        secret:
+          secretName: ai-devops-database
+          defaultMode: 288
+      - name: cloud-keyring
+        secret:
+          secretName: ai-devops-cloud-keyring
+          defaultMode: 288
+      - name: server-trust
+        secret:
+          secretName: ai-devops-server-trust
+          defaultMode: 288
+      - name: machine-ca
+        secret:
+          secretName: ai-devops-machine-ca
+          defaultMode: 288
+      - name: gateway-tls
+        secret:
+          secretName: ai-devops-gateway-tls
+          defaultMode: 288
+      - name: machine-public-ca
+        secret:
+          secretName: ai-devops-machine-ca
+          defaultMode: 288
+          items:
+          - key: ca.crt
+            path: ca.crt
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/part-of: ai-devops
+            app.kubernetes.io/component: application
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-devops-gateway
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: application
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: application
+  ports:
+  - name: https
+    port: 443
+    targetPort: https
+    protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ai-devops
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: application
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: ai-devops
+      app.kubernetes.io/component: application

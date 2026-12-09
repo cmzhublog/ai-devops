@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai-devops
+resources:
+- postgres.yaml
+configMapGenerator:
+- name: ai-devops-postgres
+  files:
+  - pg_hba.conf

@@ -71,3 +71,9 @@ LDAP 的真实目录环境仍需配置，**未执行真实 LDAP 绑定验收**�
 已实现独立机器控制面、Linux amd64/arm64 客户端、单资产短期注册令牌、自动 ID、人工确认绑定、机器 mTLS、心跳、最新监控快照、吊销及显式重新绑定。权限同时检查操作、部门和项目/个人对象范围。迁移 00011 增加身份、凭据、注册、事件和有界接收游标，Compose 增加独立机器 CA、网关入口与 Unix Socket。
 
 本阶段只保存最新监控，不提供长期历史、趋势或完整时序批次存储。尚未实现文件/配置执行器、任务领取、签名发布、后台自更新、独立 Supervisor、TPM 和自动根轮换。完整设计中的这些能力仍为规划。安装和权限步骤见[运行指南](agent-runtime.md)，验证范围见[交付记录](agent-a1-delivery.md)。
+
+## Kubernetes 部署配置
+
+新增 [Kustomize 清单](../deploy/k8s/README.md)、TLS 网关、应用双副本、独立 worker、有序迁移/初始化发布、NetworkPolicy、Secret 挂载边界与可选 TLS PostgreSQL/PVC。独立临时 kind 集群已验证首次发布、后续滚动更新和 HTTPS 基础链路；没有修改现有用户集群或迁移真实业务数据。
+
+这些配置仍需实际镜像仓库、域名证书、数据库/存储和 CNI/LB 配置，不能视为目标生产环境已经上线。具体步骤与实际测试限制见 [部署指南](kubernetes-deployment.md)和[交付记录](kubernetes-delivery.md)。

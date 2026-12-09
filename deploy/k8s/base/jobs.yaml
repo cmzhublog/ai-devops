@@ -1,0 +1,144 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ai-devops-migrate
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: ai-devops
+        app.kubernetes.io/component: migrate
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: ai-devops-api:release
+        command:
+        - api
+        - migrate
+        envFrom:
+        - configMapRef:
+            name: ai-devops-settings
+        env:
+        - name: DATABASE_URL_FILE
+          value: /run/secrets/database/database-url
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: database-client
+          mountPath: /run/secrets/database
+          readOnly: true
+        - name: tmp-migrate
+          mountPath: /tmp
+          readOnly: false
+      volumes:
+      - name: tmp-migrate
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: database-client
+        secret:
+          secretName: ai-devops-database
+          defaultMode: 288
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ai-devops-bootstrap
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    app.kubernetes.io/component: bootstrap
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: ai-devops
+        app.kubernetes.io/component: bootstrap
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
+      restartPolicy: Never
+      containers:
+      - name: bootstrap
+        image: ai-devops-api:release
+        command:
+        - api
+        - bootstrap-if-empty
+        envFrom:
+        - configMapRef:
+            name: ai-devops-settings
+        env:
+        - name: DATABASE_URL_FILE
+          value: /run/secrets/database/database-url
+        - name: BOOTSTRAP_PASSWORD_FILE
+          value: /run/secrets/bootstrap/password
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: database-client
+          mountPath: /run/secrets/database
+          readOnly: true
+        - name: tmp-bootstrap
+          mountPath: /tmp
+          readOnly: false
+        - name: bootstrap
+          mountPath: /run/secrets/bootstrap
+          readOnly: true
+      volumes:
+      - name: tmp-bootstrap
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: database-client
+        secret:
+          secretName: ai-devops-database
+          defaultMode: 288
+      - name: bootstrap
+        secret:
+          secretName: ai-devops-bootstrap
+          defaultMode: 288

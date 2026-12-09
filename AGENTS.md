@@ -123,6 +123,13 @@
 - 已提供 amd64/arm64 引导安装包及 SHA256；尚无签名发布、Supervisor、后台手动更新、文件/配置写入或任务执行。后续开发不得将摘要校验冒充完整更新信任链，不能开放任意 shell/路径来替代设计中的固定动作。
 - 实际安装、部署、权限与恢复边界见[运行指南](docs/agent-runtime.md)，验证范围见[交付记录](docs/agent-a1-delivery.md)。未在真实业务服务器安装，未执行远端 CI 或浏览器视觉验收。
 
+### Kubernetes 部署清单（2026-12-09）
+
+- `deploy/k8s` 提供 Kustomize、双副本应用 Pod、独立 worker、迁移及显式初始化 Job、NetworkPolicy 与可选 TLS PostgreSQL/PVC。网关、前端、API、Agent 控制面共享同 Pod 独立 Unix Socket，不把可信网关头放宽到普通跨 Pod HTTP。
+- 对外仅提供网关 TCP 443，以 SNI 分开浏览器、首次注册和强制 mTLS 机器入口；LB 保持四层透传。私钥/凭据从外部 Secret 提供，不提交真实 Secret。机器 CA 私钥只挂载控制面，网关只挂载机器公开 CA 与服务端 TLS 私钥。
+- `scripts/deploy-k8s.py` 强制显式 context，拒绝未替换的示例镜像与域名，顺序等待迁移/可选 bootstrap 后才更新 Deployment，拒绝删除运行中 Job。发布需串行，迁移失败阻止后续 rollout；应用回滚不等于数据库回滚。
+- 默认不安装受管服务器 Agent，不提供特权 DaemonSet；数据库附加清单是单实例，不能声称具备生产高可用。真实环境须验证 CNI 策略、LB、存储、证书、备份和权限隔离。指南见 [Kubernetes 部署](docs/kubernetes-deployment.md)，实际验证见[交付记录](docs/kubernetes-delivery.md)。
+
 ### 仓库与交付约定
 
 - 远程仓库为 `git@github.com:cmzhublog/ai-devops.git`，使用 Git SSH 推送，当前交付分支为 `master`。

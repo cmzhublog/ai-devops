@@ -16,6 +16,12 @@ make deploy
 
 账号 `admin`，初始密码位于本机 `.local/admin-password`。浏览器需先信任 `.local/certs/ca.crt`，不要关闭证书验证。脚本不修改系统信任设置。证书、自定义域名、日志和停止操作见 [部署说明](docs/deployment.md)。
 
+## Kubernetes 部署
+
+提供 Kustomize YAML、双副本应用、独立 worker、TLS 网关、迁移/初始化 Job、NetworkPolicy 与可选持久化 PostgreSQL。证书仍放在网关，机器 CA 私钥仅提供给 Agent 控制面。
+
+配置镜像、域名和 Secret 后，按 [Kubernetes 部署指南](docs/kubernetes-deployment.md)运行顺序发布脚本；清单位于 [deploy/k8s](deploy/k8s/README.md)。不能直接 apply 全部资源来代替迁移顺序。
+
 ## 宿主机开发
 
 可选使用 Go 1.27.4、Node.js 26.7 和 npm 11.19 在宿主机开发：先执行 `make setup database migrate bootstrap`，前端执行 `npm ci`，再分别启动 `make api` 和 `make frontend`，开发入口为 https://localhost:5173。

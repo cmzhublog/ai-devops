@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-devops
+  labels:
+    app.kubernetes.io/part-of: ai-devops
+    pod-security.kubernetes.io/enforce: restricted
