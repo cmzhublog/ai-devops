@@ -31,6 +31,15 @@ jobs:
       - run: make setup database
       - run: make migrate
       - run: make integration
+      - run: make agent-build
+      - name: Linux Agent enrollment and revocation smoke
+        run: |
+          set -a; . ./.env; set +a
+          export TEST_DATABASE_URL="$DATABASE_URL"
+          export AGENT_CONTAINER_SMOKE=1
+          export AGENT_TEST_BINARY="$PWD/.local/agent-dist/agent-linux-amd64"
+          cd backend
+          go test -v ./internal/transport/httpapi -run TestLinuxAgentContainerEnrollmentMonitoringAndRevocation -count=1
       - working-directory: backend
         run: |
           test -z "$(gofmt -l cmd internal db/*.go)"
@@ -56,7 +65,7 @@ jobs:
           npm ci
           npm run generate:api
           git diff --exit-code -- src/api/generated/schema.d.ts
-          npx redocly lint --extends minimal ../api/openapi.yaml
+          npx redocly lint --extends minimal ../api/openapi.yaml ../api/agent-openapi.yaml
           npm run lint
           npm run check
           npm run test

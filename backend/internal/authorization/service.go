@@ -21,6 +21,7 @@ e = some(where (p.eft == allow))
 m = r.role == p.role && r.action == p.action`
 
 var Permissions = []string{
+	"agent.read", "agent.enroll", "agent.confirm", "agent.rebind", "agent.revoke", "agent.metrics.read",
 	"resource.access.manage",
 	"cloud.schedule.manage", "cloud.account.read", "cloud.account.manage", "cloud.sync.read", "cloud.sync.run", "cloud.sync.apply",
 	"workflow.template.read", "workflow.template.manage", "request.read", "request.create", "request.update", "request.submit", "workflow.task.approve", "request.fulfillment.execute", "request.delivery.accept", "workflow.manage", "notification.read",

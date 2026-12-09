@@ -23,14 +23,25 @@ services:
       dockerfile: gateway.Dockerfile
     ports:
       - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_HTTPS_PORT:-9443}:8443"
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${AGENT_ENROLLMENT_PORT:-9444}:8444"
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${AGENT_MACHINE_PORT:-9445}:8445"
+    networks:
+      default:
+        aliases: [agent-gateway]
     volumes:
+      - agent-socket:/run/agent:ro
       - api-socket:/run/api:ro
       - web-socket:/run/web:ro
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     secrets:
       - gateway_cert
       - gateway_key
+      - agent_ca_cert
+      - agent_server_cert
+      - agent_server_key
     depends_on:
+      agent-control:
+        condition: service_healthy
       api:
         condition: service_healthy
       web:
@@ -69,6 +80,9 @@ services:
     environment:
       <<: *backend-environment
       API_UNIX_SOCKET: /run/api/api.sock
+      AGENT_ENROLLMENT_ORIGIN: ${AGENT_ENROLLMENT_ORIGIN:-https://localhost:9444}
+      AGENT_PUBLIC_ORIGIN: ${AGENT_PUBLIC_ORIGIN:-https://localhost:9445}
+      AGENT_SERVER_CA_FILE: /run/secrets/database_ca
       CLOUD_KEYRING_FILE: /run/secrets/cloud_keyring
     secrets:
       - database_url
@@ -87,6 +101,32 @@ services:
       timeout: 5s
       retries: 20
       start_period: 5s
+
+  agent-control:
+    <<: *backend
+    entrypoint: ["agent-control"]
+    environment:
+      <<: *backend-environment
+      API_UNIX_SOCKET: /run/agent/agent.sock
+      AGENT_CA_CERT_FILE: /run/secrets/agent_ca_cert
+      AGENT_CA_KEY_FILE: /run/secrets/agent_ca_key
+    secrets:
+      - database_url
+      - database_ca
+      - agent_ca_cert
+      - agent_ca_key
+    volumes:
+      - agent-socket:/run/agent
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      socket-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "agent-control", "probe"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   worker:
     <<: *backend
@@ -130,10 +170,11 @@ services:
 
   socket-init:
     image: alpine:3.23
-    command: ["sh", "-ec", "chown 10001:10001 /run/api /run/web && chmod 0750 /run/api /run/web"]
+    command: ["sh", "-ec", "chown 10001:10001 /run/api /run/web /run/agent && chmod 0750 /run/api /run/web /run/agent"]
     volumes:
       - api-socket:/run/api
       - web-socket:/run/web
+      - agent-socket:/run/agent
     network_mode: none
     restart: "no"
 
@@ -172,6 +213,7 @@ networks:
   data:
     internal: true
 volumes:
+  agent-socket:
   database-data:
   api-socket:
   web-socket:
@@ -193,3 +235,12 @@ secrets:
 
   cloud_keyring:
     file: ${CLOUD_KEYRING_PATH:-../.local/compose/cloud-keyring.json}
+
+  agent_ca_cert:
+    file: ../.local/compose/agent-ca.crt
+  agent_ca_key:
+    file: ../.local/compose/agent-ca.key
+  agent_server_cert:
+    file: ../.local/compose/agent-server.crt
+  agent_server_key:
+    file: ../.local/compose/agent-server.key

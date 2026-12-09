@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cmzhublog/ai-devops/backend/internal/agents"
 	"github.com/cmzhublog/ai-devops/backend/internal/audit"
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
 	"github.com/cmzhublog/ai-devops/backend/internal/cmdb"
@@ -33,6 +34,7 @@ const cookieName = "__Host-ai_devops"
 type sessionKey struct{}
 
 type Handler struct {
+	agents        *agents.Service
 	cloud         *cloudsync.Service
 	workflow      *workflow.Service
 	assets        *cmdb.Service
@@ -50,7 +52,10 @@ func NewRouter(service *identity.Service, auth *authorization.Service, origins [
 }
 
 func NewRouterWithCloudService(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger, pool *pgxpool.Pool, cloud *cloudsync.Service) *gin.Engine {
-	return newRouter(&Handler{cloud: cloud, workflow: workflow.NewService(pool), assets: cmdb.NewService(pool), projects: projects.NewService(pool), audits: audit.NewService(pool), identity: service, authorization: auth, log: log, origins: originSet(origins)})
+	return NewRouterWithServices(service, auth, origins, log, pool, cloud, agents.NewService(pool, agents.PublicConfig{}))
+}
+func NewRouterWithServices(service *identity.Service, auth *authorization.Service, origins []string, log *slog.Logger, pool *pgxpool.Pool, cloud *cloudsync.Service, machineAgents *agents.Service) *gin.Engine {
+	return newRouter(&Handler{agents: machineAgents, cloud: cloud, workflow: workflow.NewService(pool), assets: cmdb.NewService(pool), projects: projects.NewService(pool), audits: audit.NewService(pool), identity: service, authorization: auth, log: log, origins: originSet(origins)})
 }
 
 func newRouter(h *Handler) *gin.Engine {
@@ -77,6 +82,7 @@ func newRouter(h *Handler) *gin.Engine {
 	secured.GET("/roles", h.roles)
 	h.registerManagement(secured)
 	if h.assets != nil {
+		h.registerAgents(secured)
 		h.registerAssets(secured)
 		h.registerWorkflow(secured)
 		h.registerCloud(secured)

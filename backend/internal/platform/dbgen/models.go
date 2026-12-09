@@ -10,6 +10,75 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Agent struct {
+	ID                string             `json:"id"`
+	AssetID           string             `json:"asset_id"`
+	AgentID           string             `json:"agent_id"`
+	InstallationID    string             `json:"installation_id"`
+	IdentityEpoch     int32              `json:"identity_epoch"`
+	SourceKind        string             `json:"source_kind"`
+	SourceDigest      string             `json:"source_digest"`
+	Status            string             `json:"status"`
+	Hostname          string             `json:"hostname"`
+	Platform          string             `json:"platform"`
+	Architecture      string             `json:"architecture"`
+	AgentVersion      string             `json:"agent_version"`
+	Version           int32              `json:"version"`
+	LastSeen          pgtype.Timestamptz `json:"last_seen"`
+	LatestSample      []byte             `json:"latest_sample"`
+	LatestCollectedAt pgtype.Timestamptz `json:"latest_collected_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type AgentCredential struct {
+	Serial        string             `json:"serial"`
+	AgentPk       string             `json:"agent_pk"`
+	IdentityEpoch int32              `json:"identity_epoch"`
+	Fingerprint   string             `json:"fingerprint"`
+	Certificate   string             `json:"certificate"`
+	RequestID     string             `json:"request_id"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type AgentEnrollment struct {
+	ID           string             `json:"id"`
+	AssetID      string             `json:"asset_id"`
+	AssetVersion int32              `json:"asset_version"`
+	TokenHash    string             `json:"token_hash"`
+	AllowRebind  bool               `json:"allow_rebind"`
+	ActorID      string             `json:"actor_id"`
+	Reason       string             `json:"reason"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt   pgtype.Timestamptz `json:"consumed_at"`
+	RequestID    pgtype.UUID        `json:"request_id"`
+	CsrDigest    pgtype.Text        `json:"csr_digest"`
+	Response     []byte             `json:"response"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type AgentEvent struct {
+	ID        string             `json:"id"`
+	AgentPk   string             `json:"agent_pk"`
+	ActorID   string             `json:"actor_id"`
+	EventType string             `json:"event_type"`
+	Reason    string             `json:"reason"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type AgentNamespace struct {
+	Singleton bool   `json:"singleton"`
+	ID        string `json:"id"`
+}
+
+type AgentTelemetrySession struct {
+	AgentPk      string             `json:"agent_pk"`
+	BootID       string             `json:"boot_id"`
+	LastSequence int64              `json:"last_sequence"`
+	LastDigest   string             `json:"last_digest"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Asset struct {
 	ID              string             `json:"id"`
 	Code            string             `json:"code"`

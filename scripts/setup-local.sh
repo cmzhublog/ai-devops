@@ -26,6 +26,25 @@ basicConstraints=CA:FALSE
 EOF
   openssl x509 -req -in .local/certs/server.csr -CA .local/certs/ca.crt -CAkey .local/certs/ca.key -CAcreateserial -days 90 -sha256 -extfile .local/certs/server.ext -out .local/certs/server.crt 2>/dev/null
 fi
+# Agent server TLS and machine-signing CA are separate trust purposes.
+if [[ ! -f .local/certs/agent-ca.crt && ! -f .local/certs/agent-ca.key ]]; then
+  openssl genpkey -algorithm ED25519 -out .local/certs/agent-ca.key 2>/dev/null
+  openssl req -new -x509 -key .local/certs/agent-ca.key -days 365 -subj '/CN=AI DevOps Local Machine CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -out .local/certs/agent-ca.crt 2>/dev/null
+fi
+if [[ ! -f .local/certs/agent-ca.crt || ! -f .local/certs/agent-ca.key ]]; then
+  printf '%s\n' 'Agent CA is incomplete; recover the existing CA instead of replacing its identity.' >&2
+  exit 1
+fi
+if [[ ! -f .local/certs/agent-server.crt ]]; then
+  openssl req -newkey rsa:3072 -nodes -subj '/CN=localhost' -keyout .local/certs/agent-server.key -out .local/certs/agent-server.csr 2>/dev/null
+  cat > .local/certs/agent-server.ext <<'EXT'
+subjectAltName=DNS:localhost,DNS:agent-gateway,DNS:gateway,DNS:enroll.ops.local,DNS:agent.ops.local,IP:127.0.0.1
+extendedKeyUsage=serverAuth
+keyUsage=digitalSignature,keyEncipherment
+basicConstraints=CA:FALSE
+EXT
+  openssl x509 -req -in .local/certs/agent-server.csr -CA .local/certs/ca.crt -CAkey .local/certs/ca.key -CAcreateserial -days 90 -sha256 -extfile .local/certs/agent-server.ext -out .local/certs/agent-server.crt 2>/dev/null
+fi
 if [[ ! -f .local/admin-password ]]; then
   openssl rand -hex 20 > .local/admin-password
 fi
@@ -66,6 +85,10 @@ def save_secret(name, value):
 save_secret('cloud-keyring.json', keyring.read_bytes())
 save_secret('database-url', (url+'\n').encode())
 save_secret('ca.crt', Path('.local/certs/ca.crt').read_bytes())
+save_secret('agent-ca.crt', Path('.local/certs/agent-ca.crt').read_bytes())
+save_secret('agent-ca.key', Path('.local/certs/agent-ca.key').read_bytes())
+save_secret('agent-server.crt', Path('.local/certs/agent-server.crt').read_bytes())
+save_secret('agent-server.key', Path('.local/certs/agent-server.key').read_bytes())
 save_secret('admin-password', Path('.local/admin-password').read_bytes())
 PY
 printf '%s\n' 'Local certificates and private configuration are ready. No system trust settings changed.'

@@ -12,7 +12,7 @@
 make deploy
 ```
 
-统一访问 [https://localhost:9443](https://localhost:9443)，网站证书仅挂载网关。网关通过本机 Unix Socket 访问前端与 API，数据库采用独立内部 TLS，默认不发布其他服务端口。重复部署保留已有数据库与账号。
+统一访问 [https://localhost:9443](https://localhost:9443)，网站证书仅挂载网关。网关通过本机 Unix Socket 访问前端与 API，数据库采用独立内部 TLS，数据库和业务后端不发布端口；Agent 注册与机器通道额外由网关发布回环 9444 / 9445。重复部署保留已有数据库与账号。
 
 账号 `admin`，初始密码位于本机 `.local/admin-password`。浏览器需先信任 `.local/certs/ca.crt`，不要关闭证书验证。脚本不修改系统信任设置。证书、自定义域名、日志和停止操作见 [部署说明](docs/deployment.md)。
 
@@ -48,7 +48,8 @@ go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
 - [开发规范与技能选型](docs/development-standards.md)
 - [实现状态](docs/implementation-status.md)
 - [部署说明](docs/deployment.md)
-- [Agent 监控、文件配置与远程更新设计（规划）](docs/agent-architecture.md)
+- [Agent A1 安装、资产绑定与最新监控](docs/agent-runtime.md)
+- [Agent 监控、文件配置与远程更新完整设计](docs/agent-architecture.md)
 
 目标仓库：[cmzhublog/ai-devops](https://github.com/cmzhublog/ai-devops)。
 

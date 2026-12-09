@@ -31,6 +31,8 @@ import AssetFormDialog from '../components/assets/AssetFormDialog.vue'
 import AssetDetails from '../components/assets/AssetDetails.vue'
 import AssetTransferDialog from '../components/assets/AssetTransferDialog.vue'
 import ResourceGrantDialog from '../components/ResourceGrantDialog.vue'
+import AgentPanel from '../components/agents/AgentPanel.vue'
+const agentAsset = shallowRef<Asset | null>(null)
 const grantTarget = shallowRef<{
   kind: 'projects' | 'assets'
   id: string
@@ -254,6 +256,17 @@ function selectType(value: unknown) {
             ><Tag>{{ record.status }}</Tag></template
           ><Space v-if="column.key === 'actions'"
             ><Button
+              v-if="
+                (capabilities.includes('agent.read') ||
+                  capabilities.includes('agent.enroll')) &&
+                ['server', 'ecs'].includes(record.type_code) &&
+                !deleted
+              "
+              type="link"
+              size="small"
+              @click="agentAsset = record as Asset"
+              >Agent</Button
+            ><Button
               v-if="capabilities.includes('resource.access.manage')"
               type="link"
               @click="
@@ -286,6 +299,11 @@ function selectType(value: unknown) {
         ></Table
       >
     </section>
+    <AgentPanel
+      :asset="agentAsset"
+      :capabilities="capabilities"
+      @close="agentAsset = null"
+    />
     <ResourceGrantDialog
       :target="grantTarget"
       @changed="reload"

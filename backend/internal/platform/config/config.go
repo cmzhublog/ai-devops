@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/x509"
 	"errors"
 	"net/url"
 	"os"
@@ -9,12 +10,15 @@ import (
 )
 
 type Config struct {
-	Address     string
-	DatabaseURL string
-	Certificate string
-	PrivateKey  string
-	Origins     []string
-	UnixSocket  string
+	AgentEnrollmentOrigin string
+	AgentOrigin           string
+	AgentServerCA         string
+	Address               string
+	DatabaseURL           string
+	Certificate           string
+	PrivateKey            string
+	Origins               []string
+	UnixSocket            string
 }
 
 func Load() (Config, error) {
@@ -52,6 +56,27 @@ func Load() (Config, error) {
 			return Config{}, errors.New("ALLOWED_ORIGINS must contain exact HTTPS origins")
 		}
 		c.Origins = append(c.Origins, raw)
+	}
+	c.AgentEnrollmentOrigin = os.Getenv("AGENT_ENROLLMENT_ORIGIN")
+	c.AgentOrigin = os.Getenv("AGENT_PUBLIC_ORIGIN")
+	if c.AgentEnrollmentOrigin != "" || c.AgentOrigin != "" {
+		for _, raw := range []string{c.AgentEnrollmentOrigin, c.AgentOrigin} {
+			u, err := url.Parse(raw)
+			if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+				return Config{}, errors.New("agent public origins must both be exact HTTPS origins")
+			}
+		}
+	}
+	if path := os.Getenv("AGENT_SERVER_CA_FILE"); path != "" {
+		value, err := os.ReadFile(path)
+		if err != nil {
+			return Config{}, errors.New("cannot read agent server trust CA")
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(value) {
+			return Config{}, errors.New("invalid agent server trust CA")
+		}
+		c.AgentServerCA = string(value)
 	}
 	return c, nil
 }

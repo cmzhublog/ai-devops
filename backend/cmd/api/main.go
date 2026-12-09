@@ -15,6 +15,7 @@ import (
 	"time"
 
 	migrations "github.com/cmzhublog/ai-devops/backend/db"
+	"github.com/cmzhublog/ai-devops/backend/internal/agents"
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
 	"github.com/cmzhublog/ai-devops/backend/internal/identity"
 	"github.com/cmzhublog/ai-devops/backend/internal/integrations/cloudsync"
@@ -122,7 +123,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouterWithCloudService(service, auth, cfg.Origins, log, pool, cloudsync.NewServiceWithCredentials(pool, vault)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
+	server := &http.Server{Addr: cfg.Address, Handler: httpapi.NewRouterWithServices(service, auth, cfg.Origins, log, pool, cloudsync.NewServiceWithCredentials(pool, vault), agents.NewService(pool, agents.PublicConfig{EnrollmentOrigin: cfg.AgentEnrollmentOrigin, AgentOrigin: cfg.AgentOrigin, ServerCA: cfg.AgentServerCA})), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ConnContext: httpapi.GatewayConnContext}
 	serverErr := make(chan error, 1)
 	if cfg.UnixSocket != "" {
 		listener, err := httpapi.ListenGatewaySocket(cfg.UnixSocket)

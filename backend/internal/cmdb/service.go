@@ -3,6 +3,7 @@ package cmdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -349,6 +350,13 @@ func (s *Service) SetDeleted(ctx context.Context, actor, requestID, id, reason s
 			return apperror.ErrConflict
 		}
 		if deleted {
+			bound, err := q.FindAssetAgent(ctx, id)
+			if err == nil && bound.Status != "REVOKED" {
+				return apperror.ProtectedFields(map[string]string{"agent": "请先在 Agent 面板吊销机器身份，再删除资产"})
+			}
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 			count, err := q.AssetDependencyCount(ctx, id)
 			if err != nil {
 				return err

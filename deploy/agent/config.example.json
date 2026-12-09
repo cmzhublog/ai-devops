@@ -1,0 +1,8 @@
+{
+  "state_dir": "/var/lib/ai-devops-agent",
+  "interval_seconds": 30,
+  "filesystems": ["/"],
+  "interfaces": [],
+  "disks": [],
+  "services": []
+}
