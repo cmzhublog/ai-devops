@@ -145,11 +145,13 @@ async function save() {
               : departmentOptions
           "
       /></FormItem>
-      <FormItem label="数据范围"
+      <FormItem
+        label="数据范围"
+        extra="仅指定部门只覆盖本级；父部门领导需要处理下级部门业务时，选择“部门及全部下级”。人员所属部门和用户组不会自动扩大数据范围。"
         ><Select
           v-model:value="form.scope_kind"
           :options="[
-            { value: 'department', label: '指定部门' },
+            { value: 'department', label: '仅指定部门（不含下级）' },
             { value: 'department_tree', label: '部门及全部下级' },
             { value: 'all', label: '全部数据' },
           ]"
