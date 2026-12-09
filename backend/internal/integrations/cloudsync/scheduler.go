@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cmzhublog/ai-devops/backend/internal/platform/access"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/apperror"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
 	"github.com/google/uuid"
@@ -62,6 +63,12 @@ func enqueueScheduled(ctx context.Context, q *dbgen.Queries, row dbgen.DueCloudS
 	}
 	if err := scheduledActorAllowed(ctx, q, row.ActorID, account.DepartmentID); err != nil {
 		if errors.Is(err, apperror.ErrForbidden) || errors.Is(err, pgx.ErrNoRows) {
+			return "SKIPPED_SCOPE", "", nil
+		}
+		return "", "", err
+	}
+	if err := access.Project(ctx, q, row.ActorID, account.ProjectID); err != nil {
+		if errors.Is(err, apperror.ErrForbidden) {
 			return "SKIPPED_SCOPE", "", nil
 		}
 		return "", "", err

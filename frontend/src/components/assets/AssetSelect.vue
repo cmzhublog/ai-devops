@@ -7,6 +7,9 @@ const props = defineProps<{
   value: string[]
   multiple?: boolean
   departmentId?: string
+  delivery?: boolean
+  projectId?: string
+  environment?: string
 }>()
 const emit = defineEmits<{ 'update:value': [value: string[]] }>()
 const search = shallowRef('')
@@ -16,13 +19,27 @@ const source = useRemoteList<Asset>(
   async (signal) =>
     (
       await listAssets(
-        new URLSearchParams({ page: '1', page_size: '100', q: search.value }),
+        new URLSearchParams({
+          page: '1',
+          page_size: '100',
+          q: search.value,
+          department_id: props.departmentId ?? '',
+          project_id: props.projectId ?? '',
+          environment: props.environment ?? '',
+          delivery: String(props.delivery ?? false),
+        }),
         signal,
       )
     ).items,
 )
 watch(
-  search,
+  [
+    search,
+    () => props.departmentId,
+    () => props.projectId,
+    () => props.environment,
+    () => props.delivery,
+  ],
   (_, __, cleanup) => {
     const timer = setTimeout(source.reload, 200)
     cleanup(() => clearTimeout(timer))
@@ -39,7 +56,11 @@ const options = computed(() => {
     [...known.value, ...source.items.value]
       .filter(
         (row) =>
-          !props.departmentId || row.department_id === props.departmentId,
+          (!props.departmentId || row.department_id === props.departmentId) &&
+          (!props.environment || row.environment === props.environment) &&
+          (!props.delivery ||
+            (!row.owner_id &&
+              (!row.project_id || row.project_id === props.projectId))),
       )
       .map((row) => [
         row.id,

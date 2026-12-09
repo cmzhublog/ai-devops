@@ -73,22 +73,22 @@ func (q *Queries) ClaimNotificationEvents(ctx context.Context) ([]ClaimNotificat
 }
 
 const countRequests = `-- name: CountRequests :one
-SELECT count(*) FROM requests WHERE ($1::boolean OR department_id=ANY($2::uuid[])) AND ($3::boolean=false OR applicant_id=$4::uuid)
+SELECT count(*) FROM requests WHERE ($1::boolean OR department_id=ANY($2::uuid[])) AND ops_request_access($3::uuid,id) AND ($4::boolean=false OR applicant_id=$3::uuid)
 `
 
 type CountRequestsParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
-	Mine        bool     `json:"mine"`
 	Actor       string   `json:"actor"`
+	Mine        bool     `json:"mine"`
 }
 
 func (q *Queries) CountRequests(ctx context.Context, arg CountRequestsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countRequests,
 		arg.AllScope,
 		arg.Departments,
-		arg.Mine,
 		arg.Actor,
+		arg.Mine,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -199,7 +199,7 @@ func (q *Queries) FindDueWorkflowNodes(ctx context.Context) ([]FindDueWorkflowNo
 }
 
 const findRequest = `-- name: FindRequest :one
-SELECT id::text,code,title,kind,project_id::text,department_id::text,applicant_id::text,environment,form,status,revision,version,
+SELECT id::text,code,title,kind,application_scope,COALESCE(project_id::text,'')::text AS project_id,department_id::text,applicant_id::text,environment,form,status,revision,version,
  COALESCE(active_instance_id::text,'')::text AS active_instance_id,created_at,updated_at FROM requests WHERE id=$1
 `
 
@@ -208,6 +208,7 @@ type FindRequestRow struct {
 	Code             string             `json:"code"`
 	Title            string             `json:"title"`
 	Kind             string             `json:"kind"`
+	ApplicationScope string             `json:"application_scope"`
 	ProjectID        string             `json:"project_id"`
 	DepartmentID     string             `json:"department_id"`
 	ApplicantID      string             `json:"applicant_id"`
@@ -229,6 +230,7 @@ func (q *Queries) FindRequest(ctx context.Context, id string) (FindRequestRow, e
 		&i.Code,
 		&i.Title,
 		&i.Kind,
+		&i.ApplicationScope,
 		&i.ProjectID,
 		&i.DepartmentID,
 		&i.ApplicantID,
@@ -404,19 +406,20 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 }
 
 const insertRequest = `-- name: InsertRequest :exec
-INSERT INTO requests(id,code,title,kind,project_id,department_id,applicant_id,environment,form) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+INSERT INTO requests(id,code,title,kind,project_id,department_id,applicant_id,environment,form,application_scope) VALUES($1::uuid,$2,$3,$4,NULLIF($5::text,'')::uuid,$6::uuid,$7::uuid,$8,$9,$10)
 `
 
 type InsertRequestParams struct {
-	ID           string `json:"id"`
-	Code         string `json:"code"`
-	Title        string `json:"title"`
-	Kind         string `json:"kind"`
-	ProjectID    string `json:"project_id"`
-	DepartmentID string `json:"department_id"`
-	ApplicantID  string `json:"applicant_id"`
-	Environment  string `json:"environment"`
-	Form         []byte `json:"form"`
+	ID               string `json:"id"`
+	Code             string `json:"code"`
+	Title            string `json:"title"`
+	Kind             string `json:"kind"`
+	ProjectID        string `json:"project_id"`
+	DepartmentID     string `json:"department_id"`
+	ApplicantID      string `json:"applicant_id"`
+	Environment      string `json:"environment"`
+	Form             []byte `json:"form"`
+	ApplicationScope string `json:"application_scope"`
 }
 
 func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) error {
@@ -430,6 +433,7 @@ func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) er
 		arg.ApplicantID,
 		arg.Environment,
 		arg.Form,
+		arg.ApplicationScope,
 	)
 	return err
 }
@@ -597,20 +601,21 @@ func (q *Queries) InsertWorkflowTemplate(ctx context.Context, arg InsertWorkflow
 }
 
 const insertWorkflowTemplateVersion = `-- name: InsertWorkflowTemplateVersion :exec
-INSERT INTO workflow_template_versions(id,template_id,version,request_kind,department_id,project_id,environment,priority,definition)
-VALUES($1::uuid,$2::uuid,$3,$4,NULLIF($5::text,'')::uuid,NULLIF($6::text,'')::uuid,$7,$8,$9)
+INSERT INTO workflow_template_versions(id,template_id,version,request_kind,department_id,project_id,environment,priority,definition,application_scope)
+VALUES($1::uuid,$2::uuid,$3,$4,NULLIF($5::text,'')::uuid,NULLIF($6::text,'')::uuid,$7,$8,$9,$10)
 `
 
 type InsertWorkflowTemplateVersionParams struct {
-	ID           string `json:"id"`
-	TemplateID   string `json:"template_id"`
-	Version      int32  `json:"version"`
-	RequestKind  string `json:"request_kind"`
-	DepartmentID string `json:"department_id"`
-	ProjectID    string `json:"project_id"`
-	Environment  string `json:"environment"`
-	Priority     int32  `json:"priority"`
-	Definition   []byte `json:"definition"`
+	ID               string `json:"id"`
+	TemplateID       string `json:"template_id"`
+	Version          int32  `json:"version"`
+	RequestKind      string `json:"request_kind"`
+	DepartmentID     string `json:"department_id"`
+	ProjectID        string `json:"project_id"`
+	Environment      string `json:"environment"`
+	Priority         int32  `json:"priority"`
+	Definition       []byte `json:"definition"`
+	ApplicationScope string `json:"application_scope"`
 }
 
 func (q *Queries) InsertWorkflowTemplateVersion(ctx context.Context, arg InsertWorkflowTemplateVersionParams) error {
@@ -624,6 +629,7 @@ func (q *Queries) InsertWorkflowTemplateVersion(ctx context.Context, arg InsertW
 		arg.Environment,
 		arg.Priority,
 		arg.Definition,
+		arg.ApplicationScope,
 	)
 	return err
 }
@@ -855,18 +861,18 @@ func (q *Queries) ListRequestTasks(ctx context.Context, requestID string) ([]Lis
 }
 
 const listRequests = `-- name: ListRequests :many
-SELECT id::text,code,title,kind,project_id::text,department_id::text,applicant_id::text,environment,form,status,revision,version,
+SELECT id::text,code,title,kind,application_scope,COALESCE(project_id::text,'')::text AS project_id,department_id::text,applicant_id::text,environment,form,status,revision,version,
  COALESCE(active_instance_id::text,'')::text AS active_instance_id,created_at,updated_at FROM requests
 WHERE ($1::boolean OR department_id=ANY($2::uuid[]))
-AND ($3::boolean=false OR applicant_id=$4::uuid)
+AND ops_request_access($3::uuid,id) AND ($4::boolean=false OR applicant_id=$3::uuid)
 ORDER BY created_at DESC,id LIMIT $6 OFFSET $5
 `
 
 type ListRequestsParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
-	Mine        bool     `json:"mine"`
 	Actor       string   `json:"actor"`
+	Mine        bool     `json:"mine"`
 	PageOffset  int32    `json:"page_offset"`
 	PageLimit   int32    `json:"page_limit"`
 }
@@ -876,6 +882,7 @@ type ListRequestsRow struct {
 	Code             string             `json:"code"`
 	Title            string             `json:"title"`
 	Kind             string             `json:"kind"`
+	ApplicationScope string             `json:"application_scope"`
 	ProjectID        string             `json:"project_id"`
 	DepartmentID     string             `json:"department_id"`
 	ApplicantID      string             `json:"applicant_id"`
@@ -893,8 +900,8 @@ func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]L
 	rows, err := q.db.Query(ctx, listRequests,
 		arg.AllScope,
 		arg.Departments,
-		arg.Mine,
 		arg.Actor,
+		arg.Mine,
 		arg.PageOffset,
 		arg.PageLimit,
 	)
@@ -910,6 +917,7 @@ func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]L
 			&i.Code,
 			&i.Title,
 			&i.Kind,
+			&i.ApplicationScope,
 			&i.ProjectID,
 			&i.DepartmentID,
 			&i.ApplicantID,
@@ -980,24 +988,25 @@ func (q *Queries) ListWorkflowEvents(ctx context.Context, requestID string) ([]L
 }
 
 const listWorkflowTemplates = `-- name: ListWorkflowTemplates :many
-SELECT t.id::text AS id,t.code,t.name,t.enabled,v.id::text AS version_id,v.version,v.request_kind,
+SELECT t.id::text AS id,t.code,t.name,t.enabled,v.id::text AS version_id,v.version,v.request_kind,v.application_scope,
  COALESCE(v.department_id::text,'')::text AS department_id,COALESCE(v.project_id::text,'')::text AS project_id,v.environment,v.priority,v.definition
 FROM workflow_templates t JOIN workflow_template_versions v ON v.template_id=t.id ORDER BY t.name,v.version DESC
 `
 
 type ListWorkflowTemplatesRow struct {
-	ID           string `json:"id"`
-	Code         string `json:"code"`
-	Name         string `json:"name"`
-	Enabled      bool   `json:"enabled"`
-	VersionID    string `json:"version_id"`
-	Version      int32  `json:"version"`
-	RequestKind  string `json:"request_kind"`
-	DepartmentID string `json:"department_id"`
-	ProjectID    string `json:"project_id"`
-	Environment  string `json:"environment"`
-	Priority     int32  `json:"priority"`
-	Definition   []byte `json:"definition"`
+	ID               string `json:"id"`
+	Code             string `json:"code"`
+	Name             string `json:"name"`
+	Enabled          bool   `json:"enabled"`
+	VersionID        string `json:"version_id"`
+	Version          int32  `json:"version"`
+	RequestKind      string `json:"request_kind"`
+	ApplicationScope string `json:"application_scope"`
+	DepartmentID     string `json:"department_id"`
+	ProjectID        string `json:"project_id"`
+	Environment      string `json:"environment"`
+	Priority         int32  `json:"priority"`
+	Definition       []byte `json:"definition"`
 }
 
 func (q *Queries) ListWorkflowTemplates(ctx context.Context) ([]ListWorkflowTemplatesRow, error) {
@@ -1017,6 +1026,7 @@ func (q *Queries) ListWorkflowTemplates(ctx context.Context) ([]ListWorkflowTemp
 			&i.VersionID,
 			&i.Version,
 			&i.RequestKind,
+			&i.ApplicationScope,
 			&i.DepartmentID,
 			&i.ProjectID,
 			&i.Environment,
@@ -1054,16 +1064,17 @@ func (q *Queries) MarkOutboxDelivered(ctx context.Context, id string) error {
 const matchWorkflowTemplates = `-- name: MatchWorkflowTemplates :many
 SELECT v.id::text AS id,v.definition,v.priority FROM workflow_template_versions v JOIN workflow_templates t ON t.id=v.template_id
 WHERE t.enabled AND v.version=(SELECT max(v2.version) FROM workflow_template_versions v2 WHERE v2.template_id=t.id)
-AND v.request_kind=$1 AND (v.department_id IS NULL OR v.department_id=$2::uuid)
-AND (v.project_id IS NULL OR v.project_id=$3::uuid) AND (v.environment='*' OR v.environment=$4)
+AND v.application_scope=$1 AND v.request_kind=$2 AND (v.department_id IS NULL OR v.department_id=$3::uuid)
+AND (v.project_id IS NULL OR v.project_id=NULLIF($4::text,'')::uuid) AND (v.environment='*' OR v.environment=$5)
 ORDER BY v.priority DESC,v.id
 `
 
 type MatchWorkflowTemplatesParams struct {
-	Kind         string `json:"kind"`
-	DepartmentID string `json:"department_id"`
-	ProjectID    string `json:"project_id"`
-	Environment  string `json:"environment"`
+	ApplicationScope string `json:"application_scope"`
+	Kind             string `json:"kind"`
+	DepartmentID     string `json:"department_id"`
+	ProjectID        string `json:"project_id"`
+	Environment      string `json:"environment"`
 }
 
 type MatchWorkflowTemplatesRow struct {
@@ -1074,6 +1085,7 @@ type MatchWorkflowTemplatesRow struct {
 
 func (q *Queries) MatchWorkflowTemplates(ctx context.Context, arg MatchWorkflowTemplatesParams) ([]MatchWorkflowTemplatesRow, error) {
 	rows, err := q.db.Query(ctx, matchWorkflowTemplates,
+		arg.ApplicationScope,
 		arg.Kind,
 		arg.DepartmentID,
 		arg.ProjectID,

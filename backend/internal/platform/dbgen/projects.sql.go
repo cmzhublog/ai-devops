@@ -139,12 +139,13 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 
 const listProjects = `-- name: ListProjects :many
 SELECT id::text,code,name,department_id::text,owner_id::text,support_group_id::text,environment,version,archived FROM projects
-WHERE ($1::boolean OR department_id=ANY($2::uuid[])) ORDER BY name,id LIMIT 500
+WHERE ($1::boolean OR department_id=ANY($2::uuid[])) AND ops_project_access($3::uuid,id) ORDER BY name,id LIMIT 500
 `
 
 type ListProjectsParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
+	Actor       string   `json:"actor"`
 }
 
 type ListProjectsRow struct {
@@ -160,7 +161,7 @@ type ListProjectsRow struct {
 }
 
 func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]ListProjectsRow, error) {
-	rows, err := q.db.Query(ctx, listProjects, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listProjects, arg.AllScope, arg.Departments, arg.Actor)
 	if err != nil {
 		return nil, err
 	}

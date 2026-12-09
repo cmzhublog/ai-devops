@@ -1,5 +1,5 @@
 -- name: ListWorkflowTemplates :many
-SELECT t.id::text AS id,t.code,t.name,t.enabled,v.id::text AS version_id,v.version,v.request_kind,
+SELECT t.id::text AS id,t.code,t.name,t.enabled,v.id::text AS version_id,v.version,v.request_kind,v.application_scope,
  COALESCE(v.department_id::text,'')::text AS department_id,COALESCE(v.project_id::text,'')::text AS project_id,v.environment,v.priority,v.definition
 FROM workflow_templates t JOIN workflow_template_versions v ON v.template_id=t.id ORDER BY t.name,v.version DESC;
 -- name: InsertWorkflowTemplate :exec
@@ -7,29 +7,29 @@ INSERT INTO workflow_templates(id,code,name) VALUES($1,$2,$3);
 -- name: SetWorkflowTemplateEnabled :exec
 UPDATE workflow_templates SET enabled=$2 WHERE id=$1;
 -- name: InsertWorkflowTemplateVersion :exec
-INSERT INTO workflow_template_versions(id,template_id,version,request_kind,department_id,project_id,environment,priority,definition)
-VALUES(sqlc.arg(id)::uuid,sqlc.arg(template_id)::uuid,sqlc.arg(version),sqlc.arg(request_kind),NULLIF(sqlc.arg(department_id)::text,'')::uuid,NULLIF(sqlc.arg(project_id)::text,'')::uuid,sqlc.arg(environment),sqlc.arg(priority),sqlc.arg(definition));
+INSERT INTO workflow_template_versions(id,template_id,version,request_kind,department_id,project_id,environment,priority,definition,application_scope)
+VALUES(sqlc.arg(id)::uuid,sqlc.arg(template_id)::uuid,sqlc.arg(version),sqlc.arg(request_kind),NULLIF(sqlc.arg(department_id)::text,'')::uuid,NULLIF(sqlc.arg(project_id)::text,'')::uuid,sqlc.arg(environment),sqlc.arg(priority),sqlc.arg(definition),sqlc.arg(application_scope));
 -- name: MatchWorkflowTemplates :many
 SELECT v.id::text AS id,v.definition,v.priority FROM workflow_template_versions v JOIN workflow_templates t ON t.id=v.template_id
 WHERE t.enabled AND v.version=(SELECT max(v2.version) FROM workflow_template_versions v2 WHERE v2.template_id=t.id)
-AND v.request_kind=sqlc.arg(kind) AND (v.department_id IS NULL OR v.department_id=sqlc.arg(department_id)::uuid)
-AND (v.project_id IS NULL OR v.project_id=sqlc.arg(project_id)::uuid) AND (v.environment='*' OR v.environment=sqlc.arg(environment))
+AND v.application_scope=sqlc.arg(application_scope) AND v.request_kind=sqlc.arg(kind) AND (v.department_id IS NULL OR v.department_id=sqlc.arg(department_id)::uuid)
+AND (v.project_id IS NULL OR v.project_id=NULLIF(sqlc.arg(project_id)::text,'')::uuid) AND (v.environment='*' OR v.environment=sqlc.arg(environment))
 ORDER BY v.priority DESC,v.id;
 -- name: ListRequests :many
-SELECT id::text,code,title,kind,project_id::text,department_id::text,applicant_id::text,environment,form,status,revision,version,
+SELECT id::text,code,title,kind,application_scope,COALESCE(project_id::text,'')::text AS project_id,department_id::text,applicant_id::text,environment,form,status,revision,version,
  COALESCE(active_instance_id::text,'')::text AS active_instance_id,created_at,updated_at FROM requests
 WHERE (sqlc.arg(all_scope)::boolean OR department_id=ANY(sqlc.arg(departments)::uuid[]))
-AND (sqlc.arg(mine)::boolean=false OR applicant_id=sqlc.arg(actor)::uuid)
+AND ops_request_access(sqlc.arg(actor)::uuid,id) AND (sqlc.arg(mine)::boolean=false OR applicant_id=sqlc.arg(actor)::uuid)
 ORDER BY created_at DESC,id LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 -- name: CountRequests :one
-SELECT count(*) FROM requests WHERE (sqlc.arg(all_scope)::boolean OR department_id=ANY(sqlc.arg(departments)::uuid[])) AND (sqlc.arg(mine)::boolean=false OR applicant_id=sqlc.arg(actor)::uuid);
+SELECT count(*) FROM requests WHERE (sqlc.arg(all_scope)::boolean OR department_id=ANY(sqlc.arg(departments)::uuid[])) AND ops_request_access(sqlc.arg(actor)::uuid,id) AND (sqlc.arg(mine)::boolean=false OR applicant_id=sqlc.arg(actor)::uuid);
 -- name: FindRequest :one
-SELECT id::text,code,title,kind,project_id::text,department_id::text,applicant_id::text,environment,form,status,revision,version,
+SELECT id::text,code,title,kind,application_scope,COALESCE(project_id::text,'')::text AS project_id,department_id::text,applicant_id::text,environment,form,status,revision,version,
  COALESCE(active_instance_id::text,'')::text AS active_instance_id,created_at,updated_at FROM requests WHERE id=$1;
 -- name: LockRequest :exec
 SELECT id FROM requests WHERE id=$1 FOR UPDATE;
 -- name: InsertRequest :exec
-INSERT INTO requests(id,code,title,kind,project_id,department_id,applicant_id,environment,form) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);
+INSERT INTO requests(id,code,title,kind,project_id,department_id,applicant_id,environment,form,application_scope) VALUES(sqlc.arg(id)::uuid,sqlc.arg(code),sqlc.arg(title),sqlc.arg(kind),NULLIF(sqlc.arg(project_id)::text,'')::uuid,sqlc.arg(department_id)::uuid,sqlc.arg(applicant_id)::uuid,sqlc.arg(environment),sqlc.arg(form),sqlc.arg(application_scope));
 -- name: EditRequest :exec
 UPDATE requests SET title=$2,form=$3,version=version+1,updated_at=now() WHERE id=$1;
 -- name: SetRequestState :exec

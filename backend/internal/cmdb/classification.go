@@ -18,7 +18,7 @@ func (s *Service) Groups(ctx context.Context, actor string) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListAssetGroups(ctx, dbgen.ListAssetGroupsParams{AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListAssetGroups(ctx, dbgen.ListAssetGroupsParams{Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (s *Service) Relations(ctx context.Context, actor, id string) ([]Relation, 
 	if _, err := assetFor(ctx, s.q, scope, id, false); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListAssetRelations(ctx, dbgen.ListAssetRelationsParams{ID: id, AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListAssetRelations(ctx, dbgen.ListAssetRelationsParams{Actor: actor, ID: id, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +225,7 @@ func (s *Service) IPs(ctx context.Context, actor string) ([]IPAddress, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListIPAddresses(ctx, dbgen.ListIPAddressesParams{AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListIPAddresses(ctx, dbgen.ListIPAddressesParams{Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +275,11 @@ func (s *Service) SaveIP(ctx context.Context, actor, requestID, id string, input
 		if err := access.Require(scope, old.DepartmentID); err != nil {
 			return err
 		}
+		if old.AssetID != "" {
+			if err := access.Asset(ctx, q, actor, old.AssetID); err != nil {
+				return err
+			}
+		}
 		if old.NetworkSpace != input.NetworkSpace || old.Address != input.Address || old.DepartmentID != input.DepartmentID {
 			return apperror.ErrInvalid
 		}
@@ -297,6 +302,11 @@ func (s *Service) DeleteIP(ctx context.Context, actor, requestID, id string, ver
 		}
 		if err := access.Require(scope, old.DepartmentID); err != nil {
 			return err
+		}
+		if old.AssetID != "" {
+			if err := access.Asset(ctx, q, actor, old.AssetID); err != nil {
+				return err
+			}
 		}
 		if err := access.Version(old.Version, version); err != nil {
 			return err

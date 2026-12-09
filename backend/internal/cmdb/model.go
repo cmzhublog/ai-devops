@@ -35,6 +35,7 @@ type AssetInput struct {
 	Reason        string         `json:"reason"`
 }
 type Asset struct {
+	OwnerID          string `json:"owner_id"`
 	CloudAccountName string `json:"cloud_account_name"`
 	CloudAccountCode string `json:"cloud_account_code"`
 	ID               string `json:"id"`
@@ -48,11 +49,15 @@ type Asset struct {
 	UpdatedBy string     `json:"updated_by"`
 }
 type Filter struct {
-	Page     int32
-	PageSize int32
-	Search   string
-	TypeID   string
-	Deleted  bool
+	DepartmentID string
+	ProjectID    string
+	Environment  string
+	Delivery     bool
+	Page         int32
+	PageSize     int32
+	Search       string
+	TypeID       string
+	Deleted      bool
 }
 type AssetPage struct {
 	Items    []Asset `json:"items"`

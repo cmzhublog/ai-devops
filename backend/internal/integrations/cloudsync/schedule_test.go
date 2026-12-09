@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cmzhublog/ai-devops/backend/internal/authorization"
+	"github.com/cmzhublog/ai-devops/backend/internal/cmdb"
 	"github.com/cmzhublog/ai-devops/backend/internal/identity"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/apperror"
 	"github.com/cmzhublog/ai-devops/backend/internal/platform/dbgen"
@@ -82,6 +83,9 @@ func TestDurableSchedulesConcurrencyScopesAndPause(t *testing.T) {
 	}
 	_, err = iam.SaveBinding(ctx, admin, uuid.NewString(), "", identity.BindingInput{RoleID: role, SubjectType: "user", SubjectID: operator.ID, ScopeKind: "department", DepartmentID: department})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmdb.NewService(pool).GrantResource(ctx, admin, uuid.NewString(), "project", project, cmdb.GrantInput{UserID: operator.ID}); err != nil {
 		t.Fatal(err)
 	}
 	input := ScheduleInput{Name: "每分钟采集", AccountID: account, TypeCode: "ecs", CronExpression: "* * * * *", Timezone: "Asia/Shanghai", Enabled: true}

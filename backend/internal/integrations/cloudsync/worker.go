@@ -40,9 +40,13 @@ func ProcessOne(ctx context.Context, pool *pgxpool.Pool, registry extension.Clou
 	if err != nil {
 		return err
 	}
+	projectErr := access.Project(ctx, q, job.ActorID, account.ProjectID)
+	if projectErr != nil && !errors.Is(projectErr, apperror.ErrForbidden) {
+		return projectErr
+	}
 	scope, scopeErr := access.Scope(ctx, q, job.ActorID, "cloud.sync.run")
 	connector, ok := registry[job.TypeCode]
-	if !current.Enabled || scopeErr != nil || !scope.Contains(account.DepartmentID) {
+	if !current.Enabled || scopeErr != nil || projectErr != nil || !scope.Contains(account.DepartmentID) {
 		failure = "scope_revoked"
 		permanent = true
 	} else if !ok {
@@ -75,6 +79,12 @@ func ProcessOne(ctx context.Context, pool *pgxpool.Pool, registry extension.Clou
 		scope, err := access.Scope(ctx, q, job.ActorID, "cloud.sync.run")
 		if err != nil || !scope.Contains(account.DepartmentID) {
 			return q.FailCloudJob(ctx, dbgen.FailCloudJobParams{ID: job.ID, ErrorCode: "scope_revoked", Permanent: true})
+		}
+		if err := access.Project(ctx, q, job.ActorID, account.ProjectID); err != nil {
+			if errors.Is(err, apperror.ErrForbidden) {
+				return q.FailCloudJob(ctx, dbgen.FailCloudJobParams{ID: job.ID, ErrorCode: "scope_revoked", Permanent: true})
+			}
+			return err
 		}
 		if len(result.Resources) > 100 || job.Page > 50 {
 			return q.FailCloudJob(ctx, dbgen.FailCloudJobParams{ID: job.ID, ErrorCode: "discovery_limit", Permanent: true})

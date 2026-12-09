@@ -11,23 +11,25 @@ import (
 )
 
 type Asset struct {
-	ID            string             `json:"id"`
-	Code          string             `json:"code"`
-	Name          string             `json:"name"`
-	TypeVersionID string             `json:"type_version_id"`
-	DepartmentID  string             `json:"department_id"`
-	ProjectID     pgtype.UUID        `json:"project_id"`
-	Environment   string             `json:"environment"`
-	Status        string             `json:"status"`
-	Description   string             `json:"description"`
-	Metadata      []byte             `json:"metadata"`
-	Attributes    []byte             `json:"attributes"`
-	Source        string             `json:"source"`
-	Version       int32              `json:"version"`
-	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy     string             `json:"updated_by"`
+	ID              string             `json:"id"`
+	Code            string             `json:"code"`
+	Name            string             `json:"name"`
+	TypeVersionID   string             `json:"type_version_id"`
+	DepartmentID    string             `json:"department_id"`
+	ProjectID       pgtype.UUID        `json:"project_id"`
+	Environment     string             `json:"environment"`
+	Status          string             `json:"status"`
+	Description     string             `json:"description"`
+	Metadata        []byte             `json:"metadata"`
+	Attributes      []byte             `json:"attributes"`
+	Source          string             `json:"source"`
+	Version         int32              `json:"version"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy       string             `json:"updated_by"`
+	SourceProjectID pgtype.UUID        `json:"source_project_id"`
+	OwnerID         pgtype.UUID        `json:"owner_id"`
 }
 
 type AssetGroup struct {
@@ -265,7 +267,7 @@ type Request struct {
 	Code             string             `json:"code"`
 	Title            string             `json:"title"`
 	Kind             string             `json:"kind"`
-	ProjectID        string             `json:"project_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
 	DepartmentID     string             `json:"department_id"`
 	ApplicantID      string             `json:"applicant_id"`
 	Environment      string             `json:"environment"`
@@ -276,6 +278,7 @@ type Request struct {
 	ActiveInstanceID pgtype.UUID        `json:"active_instance_id"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	ApplicationScope string             `json:"application_scope"`
 }
 
 type RequestAssetLink struct {
@@ -292,6 +295,17 @@ type RequestDelivery struct {
 	Manifest   []byte             `json:"manifest"`
 	Version    int32              `json:"version"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type ResourceGrant struct {
+	ID        string             `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	AssetID   pgtype.UUID        `json:"asset_id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	GroupID   pgtype.UUID        `json:"group_id"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedBy string             `json:"created_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type Role struct {
@@ -422,14 +436,15 @@ type WorkflowTemplate struct {
 }
 
 type WorkflowTemplateVersion struct {
-	ID           string             `json:"id"`
-	TemplateID   string             `json:"template_id"`
-	Version      int32              `json:"version"`
-	RequestKind  string             `json:"request_kind"`
-	DepartmentID pgtype.UUID        `json:"department_id"`
-	ProjectID    pgtype.UUID        `json:"project_id"`
-	Environment  string             `json:"environment"`
-	Priority     int32              `json:"priority"`
-	Definition   []byte             `json:"definition"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID               string             `json:"id"`
+	TemplateID       string             `json:"template_id"`
+	Version          int32              `json:"version"`
+	RequestKind      string             `json:"request_kind"`
+	DepartmentID     pgtype.UUID        `json:"department_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	Environment      string             `json:"environment"`
+	Priority         int32              `json:"priority"`
+	Definition       []byte             `json:"definition"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ApplicationScope string             `json:"application_scope"`
 }

@@ -26,6 +26,12 @@ func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, q: db
 func validName(value string) bool {
 	return strings.TrimSpace(value) != "" && utf8.RuneCountInString(value) <= 120
 }
+func applicationScope(value string) string {
+	if value == "" {
+		return "project"
+	}
+	return value
+}
 func validKind(value string) bool {
 	return slices.Contains([]string{"resource", "access", "change", "renewal", "retirement", "transfer"}, value)
 }
@@ -43,7 +49,7 @@ func (s *Service) Templates(ctx context.Context, actor string) ([]Template, erro
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, Template{ID: r.ID, VersionID: r.VersionID, Enabled: r.Enabled, TemplateInput: TemplateInput{Code: r.Code, Name: r.Name, Kind: r.RequestKind, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Priority: r.Priority, Version: r.Version, Definition: definition}})
+		items = append(items, Template{ID: r.ID, VersionID: r.VersionID, Enabled: r.Enabled, TemplateInput: TemplateInput{ApplicationScope: r.ApplicationScope, Code: r.Code, Name: r.Name, Kind: r.RequestKind, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Priority: r.Priority, Version: r.Version, Definition: definition}})
 	}
 	return items, nil
 }
@@ -70,6 +76,18 @@ func validateDefinition(def Definition) error {
 	return nil
 }
 func (s *Service) PublishTemplate(ctx context.Context, actor, requestID, id string, input TemplateInput) (string, error) {
+	input.ApplicationScope = applicationScope(input.ApplicationScope)
+	if !slices.Contains([]string{"project", "personal"}, input.ApplicationScope) || (input.ApplicationScope == "personal" && input.ProjectID != "") {
+		return "", apperror.ErrInvalid
+	}
+	if input.ApplicationScope == "personal" {
+		for _, node := range input.Definition.Nodes {
+			if node.GroupID == "project_support" {
+				return "", apperror.InvalidFields(map[string]string{"definition": "个人申请模板须指定固定运维用户组"})
+			}
+		}
+	}
+
 	creating := id == ""
 	if creating {
 		id = uuid.NewString()
@@ -121,7 +139,7 @@ func (s *Service) PublishTemplate(ctx context.Context, actor, requestID, id stri
 				return err
 			}
 		}
-		return q.InsertWorkflowTemplateVersion(ctx, dbgen.InsertWorkflowTemplateVersionParams{ID: uuid.NewString(), TemplateID: id, Version: version, RequestKind: input.Kind, DepartmentID: input.DepartmentID, ProjectID: input.ProjectID, Environment: input.Environment, Priority: input.Priority, Definition: definition})
+		return q.InsertWorkflowTemplateVersion(ctx, dbgen.InsertWorkflowTemplateVersionParams{ID: uuid.NewString(), TemplateID: id, Version: version, RequestKind: input.Kind, DepartmentID: input.DepartmentID, ProjectID: input.ProjectID, Environment: input.Environment, Priority: input.Priority, Definition: definition, ApplicationScope: input.ApplicationScope})
 	})
 	return id, err
 }
@@ -141,7 +159,7 @@ func (s *Service) SetTemplateEnabled(ctx context.Context, actor, requestID, id s
 					if err != nil {
 						return err
 					}
-					report, err := checkConfiguration(ctx, q, TemplateInput{DepartmentID: row.DepartmentID, ProjectID: row.ProjectID, Environment: row.Environment, Definition: definition}, "")
+					report, err := checkConfiguration(ctx, q, TemplateInput{ApplicationScope: row.ApplicationScope, DepartmentID: row.DepartmentID, ProjectID: row.ProjectID, Environment: row.Environment, Definition: definition}, "")
 					if err != nil {
 						return err
 					}
@@ -157,7 +175,7 @@ func (s *Service) SetTemplateEnabled(ctx context.Context, actor, requestID, id s
 }
 func requestFromRow(row dbgen.FindRequestRow) (Request, error) {
 	form, err := decode[Form](row.Form)
-	return Request{ID: row.ID, Code: row.Code, Draft: Draft{Title: row.Title, Kind: row.Kind, ProjectID: row.ProjectID, Form: form, Version: row.Version}, DepartmentID: row.DepartmentID, ApplicantID: row.ApplicantID, Environment: row.Environment, Status: row.Status, Revision: row.Revision, InstanceID: row.ActiveInstanceID, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}, err
+	return Request{ID: row.ID, Code: row.Code, Draft: Draft{ApplicationScope: row.ApplicationScope, TargetEnvironment: row.Environment, Title: row.Title, Kind: row.Kind, ProjectID: row.ProjectID, Form: form, Version: row.Version}, DepartmentID: row.DepartmentID, ApplicantID: row.ApplicantID, Environment: row.Environment, Status: row.Status, Revision: row.Revision, InstanceID: row.ActiveInstanceID, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}, err
 }
 func requestFor(ctx context.Context, q *dbgen.Queries, scope authorization.Scope, id string) (Request, error) {
 	if !access.ID(id) {
@@ -168,6 +186,9 @@ func requestFor(ctx context.Context, q *dbgen.Queries, scope authorization.Scope
 		return Request{}, access.Classify(err)
 	}
 	if err := access.Require(scope, row.DepartmentID); err != nil {
+		return Request{}, err
+	}
+	if err := access.Request(ctx, q, scope.ActorID, id); err != nil {
 		return Request{}, err
 	}
 	return requestFromRow(row)
@@ -190,28 +211,42 @@ func (s *Service) SaveDraft(ctx context.Context, actor, requestID, id string, in
 		id = uuid.NewString()
 		action = "request.create"
 	}
-	if !access.ID(id) || !access.ID(input.ProjectID) || !validName(input.Title) || !validKind(input.Kind) {
+	input.ApplicationScope = applicationScope(input.ApplicationScope)
+	if !access.ID(id) || !slices.Contains([]string{"project", "personal"}, input.ApplicationScope) || (input.ApplicationScope == "project" && !access.ID(input.ProjectID)) || (input.ApplicationScope == "personal" && (input.ProjectID != "" || !cmdb.EnvironmentValid(input.TargetEnvironment))) || !validName(input.Title) || !validKind(input.Kind) {
 		return "", apperror.ErrInvalid
 	}
 	err := access.Write(ctx, s.pool, actor, requestID, action, id, func(q *dbgen.Queries, scope authorization.Scope) error {
-		project, err := q.FindProject(ctx, input.ProjectID)
-		if err != nil {
+		department, environment := "", input.TargetEnvironment
+		if input.ApplicationScope == "project" {
+			project, err := q.FindProject(ctx, input.ProjectID)
+			if err != nil {
+				return err
+			}
+			if project.Archived {
+				return apperror.ErrProtected
+			}
+			projectScope, err := access.Scope(ctx, q, actor, "project.read")
+			if err != nil {
+				return err
+			}
+			if err := access.Require(projectScope, project.DepartmentID); err != nil {
+				return err
+			}
+			if err := access.Project(ctx, q, actor, input.ProjectID); err != nil {
+				return err
+			}
+			department, environment = project.DepartmentID, project.Environment
+		} else {
+			user, err := q.FindManagedUser(ctx, actor)
+			if err != nil {
+				return err
+			}
+			department = user.DepartmentID
+		}
+		if err := access.Require(scope, department); err != nil {
 			return err
 		}
-		if project.Archived {
-			return apperror.ErrProtected
-		}
-		if err := access.Require(scope, project.DepartmentID); err != nil {
-			return err
-		}
-		projectScope, err := access.Scope(ctx, q, actor, "project.read")
-		if err != nil {
-			return err
-		}
-		if !projectScope.Contains(project.DepartmentID) {
-			return apperror.ErrForbidden
-		}
-		if !validForm(input.Form, project.Environment == "production", input.Kind) {
+		if !validForm(input.Form, environment == "production", input.Kind) {
 			return apperror.ErrInvalid
 		}
 		form, err := json.Marshal(input.Form)
@@ -219,7 +254,7 @@ func (s *Service) SaveDraft(ctx context.Context, actor, requestID, id string, in
 			return err
 		}
 		if creating {
-			return q.InsertRequest(ctx, dbgen.InsertRequestParams{ID: id, Code: "REQ-" + uuid.NewString(), Title: input.Title, Kind: input.Kind, ProjectID: input.ProjectID, DepartmentID: project.DepartmentID, ApplicantID: actor, Environment: project.Environment, Form: form})
+			return q.InsertRequest(ctx, dbgen.InsertRequestParams{ID: id, Code: "REQ-" + uuid.NewString(), Title: input.Title, Kind: input.Kind, ProjectID: input.ProjectID, DepartmentID: department, ApplicantID: actor, Environment: environment, Form: form, ApplicationScope: input.ApplicationScope})
 		}
 		old, err := requestFor(ctx, q, scope, id)
 		if err != nil {
@@ -228,7 +263,7 @@ func (s *Service) SaveDraft(ctx context.Context, actor, requestID, id string, in
 		if old.ApplicantID != actor {
 			return apperror.ErrForbidden
 		}
-		if old.ProjectID != input.ProjectID || old.Kind != input.Kind {
+		if old.ProjectID != input.ProjectID || old.Kind != input.Kind || old.ApplicationScope != input.ApplicationScope || old.Environment != environment {
 			return apperror.ErrInvalid
 		}
 		if old.Status != "DRAFT" && old.Status != "RETURNED" {

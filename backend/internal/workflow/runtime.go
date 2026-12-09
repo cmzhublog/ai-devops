@@ -126,22 +126,27 @@ func (s *Service) submit(ctx context.Context, q *dbgen.Queries, actor string, r 
 	if r.Status != "DRAFT" && r.Status != "RETURNED" {
 		return apperror.ErrConflict
 	}
-	project, err := q.FindProject(ctx, r.ProjectID)
-	if err != nil {
-		return err
-	}
-	if project.Archived || project.DepartmentID != r.DepartmentID || project.Environment != r.Environment {
-		return apperror.ErrProtected
+	if r.ApplicationScope == "project" {
+		project, err := q.FindProject(ctx, r.ProjectID)
+		if err != nil {
+			return err
+		}
+		if project.Archived || project.DepartmentID != r.DepartmentID || project.Environment != r.Environment {
+			return apperror.ErrProtected
+		}
+		if err := access.Project(ctx, q, actor, r.ProjectID); err != nil {
+			return err
+		}
 	}
 	if !validForm(r.Form, r.Environment == "production", r.Kind) {
 		return apperror.ErrInvalid
 	}
-	templates, err := q.MatchWorkflowTemplates(ctx, dbgen.MatchWorkflowTemplatesParams{Kind: r.Kind, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment})
+	templates, err := q.MatchWorkflowTemplates(ctx, dbgen.MatchWorkflowTemplatesParams{ApplicationScope: r.ApplicationScope, Kind: r.Kind, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment})
 	if err != nil {
 		return err
 	}
 	if len(templates) == 0 {
-		return apperror.ErrProtected
+		return apperror.InvalidFields(map[string]string{"template": "未找到匹配的启用审批模板，请管理员配置对应申请归属、部门、环境和业务类型的模板"})
 	}
 	if len(templates) > 1 && templates[0].Priority == templates[1].Priority {
 		return apperror.ErrConflict
@@ -153,7 +158,7 @@ func (s *Service) submit(ctx context.Context, q *dbgen.Queries, actor string, r 
 	if err := validateDefinition(definition); err != nil {
 		return err
 	}
-	report, err := checkConfiguration(ctx, q, TemplateInput{DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Definition: definition}, r.ApplicantID)
+	report, err := checkConfiguration(ctx, q, TemplateInput{ApplicationScope: r.ApplicationScope, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Definition: definition}, r.ApplicantID)
 	if err != nil {
 		return err
 	}
@@ -167,7 +172,7 @@ func (s *Service) submit(ctx context.Context, q *dbgen.Queries, actor string, r 
 	if r.Status == "RETURNED" {
 		revision++
 	}
-	snapshot, err := json.Marshal(instanceSnapshot{Definition: definition, Form: r.Form, Title: r.Title, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment})
+	snapshot, err := json.Marshal(instanceSnapshot{ApplicationScope: r.ApplicationScope, Definition: definition, Form: r.Form, Title: r.Title, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment})
 	if err != nil {
 		return err
 	}
@@ -249,6 +254,9 @@ func activate(ctx context.Context, q *dbgen.Queries, r Request, definition Defin
 	definitionNode := definition.Nodes[index]
 	group := definitionNode.GroupID
 	if group == "project_support" {
+		if r.ProjectID == "" {
+			return "", apperror.InvalidFields(map[string]string{"template": "个人申请流程必须指定固定运维组"})
+		}
 		project, err := q.FindProject(ctx, r.ProjectID)
 		if err != nil {
 			return "", err
@@ -449,6 +457,9 @@ func (s *Service) act(ctx context.Context, q *dbgen.Queries, actor string, r Req
 			return err
 		}
 		if input.Decision == "approve" {
+			if err := assignDelivery(ctx, q, actor, r); err != nil {
+				return err
+			}
 			return finish(ctx, q, r, node, "COMPLETED")
 		}
 		if err := closeNode(ctx, q, node, "COMPLETED", task.ID); err != nil {
@@ -482,8 +493,18 @@ func deliver(ctx context.Context, q *dbgen.Queries, actor string, r Request, nod
 		if !scope.Contains(asset.DepartmentID) {
 			return apperror.ErrForbidden
 		}
-		if asset.DeletedAt.Valid || asset.DepartmentID != r.DepartmentID || asset.ProjectID != r.ProjectID || asset.Environment != r.Environment {
-			return apperror.InvalidFields(map[string]string{"manifest.asset_ids": "交付资产必须为未删除且归属申请部门、项目和环境的资产"})
+		if err := access.Asset(ctx, q, actor, id); err != nil {
+			return err
+		}
+		if asset.DeletedAt.Valid || asset.DepartmentID != r.DepartmentID || (asset.ProjectID != "" && asset.ProjectID != r.ProjectID) || asset.OwnerID != "" || asset.Environment != r.Environment {
+			return apperror.InvalidFields(map[string]string{"manifest.asset_ids": "交付资产须未删除、未分配给个人，部门和环境与申请一致；仅可选资源池或当前项目资产"})
+		}
+		reserved, err := q.AssetReservedByOtherRequest(ctx, dbgen.AssetReservedByOtherRequestParams{Asset: id, Request: r.ID})
+		if err != nil {
+			return err
+		}
+		if reserved {
+			return apperror.ConflictFields(map[string]string{"manifest.asset_ids": "资产已用于其他未完成申请的交付，请选择其他资源"})
 		}
 		if err := q.LinkRequestAsset(ctx, dbgen.LinkRequestAssetParams{RequestID: r.ID, AssetID: id}); err != nil {
 			return err

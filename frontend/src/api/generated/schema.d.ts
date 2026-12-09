@@ -1040,6 +1040,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{id}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** 列出对象授权（需要 resource.access.manage 且部门范围匹配） */
+        get: operations["listProjectsGrants"];
+        put?: never;
+        /** 授予对象访问权限 */
+        post: operations["grantProjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{id}/grants/{grant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                grant: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销对象授权 */
+        delete: operations["revokeProjectsGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assets/{id}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** 列出对象授权（需要 resource.access.manage 且部门范围匹配） */
+        get: operations["listAssetsGrants"];
+        put?: never;
+        /** 授予对象访问权限 */
+        post: operations["grantAssets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assets/{id}/grants/{grant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                grant: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销对象授权 */
+        delete: operations["revokeAssetsGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assets/{id}/release-personal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 收回个人资源到资源池（需 resource.access.manage 及部门范围） */
+        post: operations["releasePersonalAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1256,6 +1355,8 @@ export interface components {
             readonly cloud_account_name: string;
             /** @description 关联云账号编码；只读，不包含 AK/SK 或凭据引用。 */
             readonly cloud_account_code: string;
+            /** @description 个人资源授权用户 ID；空值表示未分配给个人，只读字段。 */
+            owner_id?: string;
         };
         AssetPage: {
             items: components["schemas"]["Asset"][];
@@ -1415,6 +1516,12 @@ export interface components {
             priority: number;
             definition: components["schemas"]["WorkflowDefinition"];
             version?: number;
+            /**
+             * @description 项目申请须指定已获授权项目；个人申请不关联项目，按申请人部门审批，验收后授权本人。
+             * @default project
+             * @enum {string}
+             */
+            application_scope: "project" | "personal";
         };
         WorkflowTemplate: {
             code: string;
@@ -1431,6 +1538,8 @@ export interface components {
             /** Format: uuid */
             version_id: string;
             enabled: boolean;
+            /** @enum {string} */
+            application_scope?: "project" | "personal";
         };
         RequestForm: {
             background: string;
@@ -1447,9 +1556,20 @@ export interface components {
             title: string;
             kind: string;
             /** Format: uuid */
-            project_id: string;
+            project_id?: string;
             form: components["schemas"]["RequestForm"];
             version?: number;
+            /**
+             * @description 项目申请须指定已获授权项目；个人申请不关联项目，按申请人部门审批，验收后授权本人。
+             * @default project
+             * @enum {string}
+             */
+            application_scope: "project" | "personal";
+            /**
+             * @description 个人申请必填；项目申请环境由项目确定。
+             * @enum {string}
+             */
+            environment?: "development" | "testing" | "staging" | "production";
         };
         Request: {
             title: string;
@@ -1471,6 +1591,8 @@ export interface components {
             instance_id: string;
             created_at: string;
             updated_at: string;
+            /** @enum {string} */
+            application_scope?: "project" | "personal";
         };
         WorkflowTask: {
             /** Format: uuid */
@@ -1712,6 +1834,25 @@ export interface components {
             valid: boolean;
             nodes: components["schemas"]["WorkflowConfigurationNode"][];
             warnings: string[];
+        };
+        /** @description 用户或用户组二选一；对象授权与既有部门范围、操作权限取交集。 */
+        ResourceGrantInput: {
+            user_id?: string;
+            group_id?: string;
+            /** @description 空值表示长期；否则为未来 RFC3339 时间。 */
+            expires_at?: string;
+        };
+        ResourceGrant: components["schemas"]["ResourceGrantInput"] & {
+            /** Format: uuid */
+            id: string;
+            project_id: string;
+            asset_id: string;
+            subject_name?: string;
+        };
+        ReleasePersonalAssetInput: {
+            version: number;
+            /** @description 收回原因，1–500 UTF-8 字节。 */
+            reason: string;
         };
     };
     responses: {
@@ -2950,6 +3091,14 @@ export interface operations {
                 q?: string;
                 type_id?: string;
                 deleted?: boolean;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                department_id?: string;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                project_id?: string;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                environment?: string;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                delivery?: boolean;
             };
             header?: never;
             path?: never;
@@ -3019,6 +3168,14 @@ export interface operations {
                 q?: string;
                 type_id?: string;
                 deleted?: boolean;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                department_id?: string;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                project_id?: string;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                environment?: string;
+                /** @description 可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。 */
+                delivery?: boolean;
             };
             header?: never;
             path?: never;
@@ -4734,6 +4891,210 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listProjectsGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授权记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ResourceGrant"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    grantProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceGrantInput"];
+            };
+        };
+        responses: {
+            /** @description 已授权 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeProjectsGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                grant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已撤销 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listAssetsGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授权记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ResourceGrant"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    grantAssets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceGrantInput"];
+            };
+        };
+        responses: {
+            /** @description 已授权 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeAssetsGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                grant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已撤销 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    releasePersonalAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleasePersonalAssetInput"];
+            };
+        };
+        responses: {
+            /** @description 已收回，原个人及资产授权已撤销 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

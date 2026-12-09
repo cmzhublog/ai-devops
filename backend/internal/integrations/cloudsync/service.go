@@ -48,7 +48,7 @@ func (s *Service) Accounts(ctx context.Context, actor string) ([]Account, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListCloudAccounts(ctx, dbgen.ListCloudAccountsParams{AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListCloudAccounts(ctx, dbgen.ListCloudAccountsParams{Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -130,6 +130,9 @@ func (s *Service) Enqueue(ctx context.Context, actor, requestID, accountID, type
 		if err := access.Require(scope, account.DepartmentID); err != nil {
 			return err
 		}
+		if err := access.Project(ctx, q, actor, account.ProjectID); err != nil {
+			return err
+		}
 		if !account.Enabled {
 			return apperror.ErrProtected
 		}
@@ -146,7 +149,7 @@ func (s *Service) Jobs(ctx context.Context, actor string) ([]Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListCloudJobs(ctx, dbgen.ListCloudJobsParams{AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListCloudJobs(ctx, dbgen.ListCloudJobsParams{Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +177,9 @@ func jobFor(ctx context.Context, q *dbgen.Queries, scope authorization.Scope, id
 		return job, Account{}, err
 	}
 	if err := access.Require(scope, snapshot.DepartmentID); err != nil {
+		return job, snapshot, err
+	}
+	if err := access.Project(ctx, q, scope.ActorID, snapshot.ProjectID); err != nil {
 		return job, snapshot, err
 	}
 	return job, snapshot, nil

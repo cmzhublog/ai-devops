@@ -21,6 +21,7 @@ e = some(where (p.eft == allow))
 m = r.role == p.role && r.action == p.action`
 
 var Permissions = []string{
+	"resource.access.manage",
 	"cloud.schedule.manage", "cloud.account.read", "cloud.account.manage", "cloud.sync.read", "cloud.sync.run", "cloud.sync.apply",
 	"workflow.template.read", "workflow.template.manage", "request.read", "request.create", "request.update", "request.submit", "workflow.task.approve", "request.fulfillment.execute", "request.delivery.accept", "workflow.manage", "notification.read",
 	"project.read", "project.create", "project.update", "project.delete",
@@ -38,6 +39,7 @@ func IsGlobalAction(action string) bool {
 }
 
 type Scope struct {
+	ActorID       string
 	All           bool
 	DepartmentIDs []string
 }
@@ -70,7 +72,7 @@ func (s *Service) ScopeFor(ctx context.Context, userID, action string) (Scope, e
 			return Scope{}, fmt.Errorf("load permission: %w", err)
 		}
 	}
-	scope := Scope{DepartmentIDs: []string{}}
+	scope := Scope{ActorID: userID, DepartmentIDs: []string{}}
 	for _, binding := range bindings {
 		// Only bindings that contain this action contribute a data range.
 		if binding.Permission != action {

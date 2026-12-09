@@ -142,7 +142,10 @@ const columns = [
         </div>
         <Descriptions :column="2" bordered
           ><DescriptionsItem label="环境">{{ r.environment }}</DescriptionsItem
-          ><DescriptionsItem label="申请类型">{{ r.kind }}</DescriptionsItem
+          ><DescriptionsItem label="申请归属">{{
+            r.application_scope === 'personal' ? '个人申请' : '项目申请'
+          }}</DescriptionsItem
+          ><DescriptionsItem label="业务类型">{{ r.kind }}</DescriptionsItem
           ><DescriptionsItem label="业务背景" :span="2">{{
             r.form.background
           }}</DescriptionsItem

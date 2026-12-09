@@ -69,8 +69,11 @@ func TestPersistentWorkflowConcurrencyReturnReworkAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	assets := cmdb.NewService(pool)
-	asset, err := assets.SaveAsset(ctx, admin, uuid.NewString(), "", cmdb.AssetInput{Code: "delivery-ecs", Name: "交付资源", TypeVersionID: "00000000-0000-4001-8000-000000000001", DepartmentID: department.ID, ProjectID: project, Environment: "development", Status: "registered", Attributes: map[string]any{"instance_id": "i-workflow"}, Reason: "测试交付"})
+	asset, err := assets.SaveAsset(ctx, admin, uuid.NewString(), "", cmdb.AssetInput{Code: "delivery-ecs", Name: "交付资源", TypeVersionID: "00000000-0000-4001-8000-000000000001", DepartmentID: department.ID, Environment: "development", Status: "registered", Attributes: map[string]any{"instance_id": "i-workflow"}, Reason: "测试交付"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := assets.GrantResource(ctx, admin, uuid.NewString(), "project", project, cmdb.GrantInput{UserID: applicant}); err != nil {
 		t.Fatal(err)
 	}
 	s := NewService(pool)
@@ -251,6 +254,78 @@ func TestPersistentWorkflowConcurrencyReturnReworkAndRecovery(t *testing.T) {
 		t.Fatal("delivery history or completion missing")
 	}
 
+	assigned, err := assets.Asset(ctx, applicant, asset)
+	if err != nil || assigned.ProjectID != project || assigned.OwnerID != "" {
+		t.Fatal("project acceptance did not allocate pool asset", err)
+	}
+	personalDefinition := Definition{Nodes: []Node{{Name: "个人申请审批", Kind: "approval", Mode: "any", GroupID: approvers, TimeoutHours: 24}, {Name: "个人运维", Kind: "execution", Mode: "any", GroupID: operations, TimeoutHours: 24}, {Name: "本人验收", Kind: "acceptance", Mode: "any", GroupID: "applicant", TimeoutHours: 24}}}
+	if _, err := s.PublishTemplate(ctx, admin, uuid.NewString(), "", TemplateInput{ApplicationScope: "personal", Code: "personal-resource", Name: "个人资源申请", Kind: "resource", DepartmentID: department.ID, Environment: "development", Priority: 100, Definition: personalDefinition}); err != nil {
+		t.Fatal(err)
+	}
+	personalAsset, err := assets.SaveAsset(ctx, admin, uuid.NewString(), "", cmdb.AssetInput{Code: "personal-pool-server", Name: "个人待交付服务器", TypeVersionID: "00000000-0000-4001-8000-000000000001", DepartmentID: department.ID, Environment: "development", Status: "registered", Attributes: map[string]any{"instance_id": "i-personal"}, Reason: "个人资源池"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := assets.GrantResource(ctx, admin, uuid.NewString(), "asset", personalAsset, cmdb.GrantInput{UserID: leader}); err != nil {
+		t.Fatal(err)
+	}
+	personalDraft := Draft{ApplicationScope: "personal", TargetEnvironment: "development", Title: "个人开发机", Kind: "resource", Form: draft.Form}
+	personal, err := s.SaveDraft(ctx, applicant, uuid.NewString(), "", personalDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Detail(ctx, leader, personal); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatal("same department leaked personal request", err)
+	}
+	perform(personal, applicant, "submit", Command{})
+	taskCommand(personal, a, "decide", "approve", Manifest{})
+	taskCommand(personal, operator, "claim", "", Manifest{})
+	personalManifest := manifest
+	personalManifest.AssetIDs = []string{personalAsset}
+	taskCommand(personal, operator, "deliver", "", personalManifest)
+	beforeAcceptance, err := assets.Asset(ctx, admin, personalAsset)
+	if err != nil || beforeAcceptance.OwnerID != "" {
+		t.Fatal("ownership granted before acceptance", err)
+	}
+	if _, err := assets.Asset(ctx, applicant, personalAsset); err != nil {
+		t.Fatal("applicant cannot inspect delivered asset", err)
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE audit_events ADD CONSTRAINT reject_acceptance CHECK(action<>'request.delivery.accept') NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	personalTask := currentTask(personal, applicant)
+	_, err = s.Command(ctx, applicant, uuid.NewString(), personal, "accept", Command{Version: detail(personal).Request.Version, TaskID: personalTask.ID, TaskVersion: personalTask.Version, Key: uuid.NewString(), Decision: "approve", Comment: "验收"})
+	if err == nil {
+		t.Fatal("acceptance escaped audit failure")
+	}
+	rolledBack, err := assets.Asset(ctx, admin, personalAsset)
+	if err != nil || rolledBack.OwnerID != "" || detail(personal).Request.Status != "WAITING_ACCEPTANCE" {
+		t.Fatal("ownership escaped rollback", err)
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE audit_events DROP CONSTRAINT reject_acceptance`); err != nil {
+		t.Fatal(err)
+	}
+	taskCommand(personal, applicant, "accept", "approve", Manifest{})
+	owned, err := assets.Asset(ctx, applicant, personalAsset)
+	if err != nil || owned.OwnerID != applicant || owned.ProjectID != "" {
+		t.Fatal("personal assignment missing", err)
+	}
+	if _, err := assets.Asset(ctx, leader, personalAsset); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatal("personal asset leaked to department peer", err)
+	}
+	visible, err := assets.Assets(ctx, leader, cmdb.Filter{Page: 1, PageSize: 100, Search: "personal-pool-server"}, false)
+	if err != nil || visible.Total != 0 || len(visible.Items) != 0 {
+		t.Fatal("personal asset leaked through search/count", err)
+	}
+	if err := assets.ReleasePersonalAsset(ctx, admin, uuid.NewString(), personalAsset, cmdb.ReleaseInput{Version: owned.Version - 1, Reason: "过期版本"}); !errors.Is(err, apperror.ErrConflict) {
+		t.Fatal("stale personal release accepted", err)
+	}
+	if err := assets.ReleasePersonalAsset(ctx, admin, uuid.NewString(), personalAsset, cmdb.ReleaseInput{Version: owned.Version, Reason: "个人资源归还"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := assets.Asset(ctx, applicant, personalAsset); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatal("revoked personal access survived release", err)
+	}
 	termination, err := s.SaveDraft(ctx, applicant, uuid.NewString(), "", draft)
 	if err != nil {
 		t.Fatal(err)

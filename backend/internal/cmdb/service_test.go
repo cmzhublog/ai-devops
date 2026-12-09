@@ -221,6 +221,11 @@ func TestRelationCardinalityAndHiddenEndpoints(t *testing.T) {
 	if _, err := iam.SaveBinding(ctx, admin, uuid.NewString(), "", identity.BindingInput{RoleID: role, SubjectType: "user", SubjectID: user.ID, ScopeKind: "department", DepartmentID: a.ID}); err != nil {
 		t.Fatal(err)
 	}
+	for _, asset := range []string{a1, a2} {
+		if _, err := s.GrantResource(ctx, admin, uuid.NewString(), "asset", asset, GrantInput{UserID: user.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rows, err := s.Relations(ctx, user.ID, a1)
 	if err != nil || len(rows) != 1 || rows[0].TargetName == "secret-b1" {
 		t.Fatal("relation leaked hidden endpoint", err)

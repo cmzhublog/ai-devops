@@ -30,6 +30,14 @@ import { useRemoteList } from '../composables/useRemoteList'
 import AssetFormDialog from '../components/assets/AssetFormDialog.vue'
 import AssetDetails from '../components/assets/AssetDetails.vue'
 import AssetTransferDialog from '../components/assets/AssetTransferDialog.vue'
+import ResourceGrantDialog from '../components/ResourceGrantDialog.vue'
+const grantTarget = shallowRef<{
+  kind: 'projects' | 'assets'
+  id: string
+  name: string
+  ownerId?: string
+  version?: number
+} | null>(null)
 const props = defineProps<{ capabilities: string[] }>()
 const can = (action: string) =>
   props.capabilities.includes(`cmdb.asset.${action}`)
@@ -141,6 +149,7 @@ const columns = [
   { title: '内网 IP', key: 'private_ips', width: 180 },
   { title: '公网 IP / EIP', key: 'public_ips', width: 180 },
   { title: 'IPv6', key: 'ipv6_addresses', width: 220 },
+  { title: '资源归属', key: 'ownership' },
   { title: '环境', dataIndex: 'environment' },
   { title: '状态', key: 'status' },
   { title: '操作', key: 'actions', width: 210 },
@@ -233,9 +242,30 @@ function selectType(value: unknown) {
                   : [column.key]
               "
             /> </template
+          ><span v-if="column.key === 'ownership'">{{
+            record.owner_id
+              ? `个人 · ${record.owner_id}`
+              : record.project_id
+                ? (projects.find((p) => p.id === record.project_id)?.name ??
+                  '项目资源')
+                : '资源池'
+          }}</span
           ><template v-if="column.key === 'status'"
             ><Tag>{{ record.status }}</Tag></template
           ><Space v-if="column.key === 'actions'"
+            ><Button
+              v-if="capabilities.includes('resource.access.manage')"
+              type="link"
+              @click="
+                grantTarget = {
+                  kind: record.project_id ? 'projects' : 'assets',
+                  id: record.project_id || record.id,
+                  name: record.project_id ? '资产所属项目' : record.name,
+                  ownerId: record.owner_id,
+                  version: record.version,
+                }
+              "
+              >访问授权</Button
             ><Button type="link" size="small" @click="detailID = record.id"
               >详情</Button
             ><Button
@@ -256,6 +286,11 @@ function selectType(value: unknown) {
         ></Table
       >
     </section>
+    <ResourceGrantDialog
+      :target="grantTarget"
+      @changed="reload"
+      @close="grantTarget = null"
+    />
     <AssetFormDialog
       :open="editor"
       :record="editing"

@@ -69,6 +69,7 @@ const defaultNodes = () => [
 const form = reactive<WorkflowTemplateInput>({
   code: '',
   name: '',
+  application_scope: 'project',
   kind: 'resource',
   department_id: '',
   project_id: '',
@@ -76,6 +77,16 @@ const form = reactive<WorkflowTemplateInput>({
   priority: 100,
   definition: { nodes: defaultNodes() },
 })
+watch(
+  () => form.application_scope,
+  (value) => {
+    if (value === 'personal') {
+      form.project_id = ''
+      for (const step of form.definition.nodes)
+        if (step.group_id === 'project_support') step.group_id = ''
+    }
+  },
+)
 const checking = shallowRef(false),
   configuration = shallowRef<WorkflowConfigurationReport | null>(null)
 watch(
@@ -126,6 +137,7 @@ function edit(row: WorkflowTemplate | null) {
       ? {
           code: row.code,
           name: row.name,
+          application_scope: row.application_scope ?? 'project',
           kind: row.kind,
           department_id: row.department_id,
           project_id: row.project_id,
@@ -137,6 +149,7 @@ function edit(row: WorkflowTemplate | null) {
       : {
           code: '',
           name: '',
+          application_scope: 'project',
           kind: 'resource',
           department_id: '',
           project_id: '',
@@ -191,7 +204,8 @@ const columns = [
   { title: '名称', dataIndex: 'name' },
   { title: '编码', dataIndex: 'code' },
   { title: '版本', dataIndex: 'version' },
-  { title: '申请类型', dataIndex: 'kind' },
+  { title: '申请归属', dataIndex: 'application_scope' },
+  { title: '业务类型', dataIndex: 'kind' },
   { title: '环境', dataIndex: 'environment' },
   { title: '优先级', dataIndex: 'priority' },
   { title: '状态', key: 'status' },
@@ -275,7 +289,14 @@ const columns = [
               v-model:value="form.name"
               :disabled="!!editing"
               :maxlength="120" /></FormItem
-          ><FormItem label="申请类型"
+          ><FormItem label="申请归属"
+            ><Select
+              v-model:value="form.application_scope"
+              :options="[
+                { value: 'project', label: '项目申请' },
+                { value: 'personal', label: '个人申请' },
+              ]" /></FormItem
+          ><FormItem label="业务类型"
             ><Select
               v-model:value="form.kind"
               :options="requestKinds" /></FormItem
@@ -296,7 +317,9 @@ const columns = [
               @update:value="
                 form.department_id = typeof $event === 'string' ? $event : ''
               " /></FormItem
-          ><FormItem label="项目（留空为全部）"
+          ><FormItem
+            v-if="form.application_scope !== 'personal'"
+            label="项目（留空为全部）"
             ><Select
               :value="form.project_id || undefined"
               :options="projects.map((p) => ({ value: p.id, label: p.name }))"
@@ -326,7 +349,8 @@ const columns = [
               {{
                 step.kind === 'approval'
                   ? '人工审批'
-                  : step.kind === 'execution'
+                  : step.kind === 'execution' &&
+                      form.application_scope !== 'personal'
                     ? '运维执行'
                     : '开发验收'
               }}</strong
@@ -350,7 +374,8 @@ const columns = [
                 v-if="step.kind !== 'acceptance'"
                 v-model:value="step.group_id"
                 :options="[
-                  ...(step.kind === 'execution'
+                  ...(step.kind === 'execution' &&
+                  form.application_scope !== 'personal'
                     ? [
                         {
                           value: 'project_support',

@@ -404,12 +404,13 @@ func (q *Queries) InsertExternalResource(ctx context.Context, arg InsertExternal
 
 const listCloudAccounts = `-- name: ListCloudAccounts :many
 SELECT a.id::text AS id,a.code,a.name,a.credential_reference,a.department_id::text AS department_id,a.project_id::text AS project_id,a.region,a.environment,a.enabled,a.version,COALESCE(c.access_key_id,'')::text AS access_key_id,(c.account_id IS NOT NULL)::boolean AS has_access_key FROM cloud_accounts a LEFT JOIN cloud_account_credentials c ON c.account_id=a.id
-WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) ORDER BY a.name LIMIT 100
+WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) AND ops_project_access($3::uuid,a.project_id) ORDER BY a.name LIMIT 100
 `
 
 type ListCloudAccountsParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
+	Actor       string   `json:"actor"`
 }
 
 type ListCloudAccountsRow struct {
@@ -428,7 +429,7 @@ type ListCloudAccountsRow struct {
 }
 
 func (q *Queries) ListCloudAccounts(ctx context.Context, arg ListCloudAccountsParams) ([]ListCloudAccountsRow, error) {
-	rows, err := q.db.Query(ctx, listCloudAccounts, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listCloudAccounts, arg.AllScope, arg.Departments, arg.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -511,12 +512,13 @@ func (q *Queries) ListCloudDiffs(ctx context.Context, arg ListCloudDiffsParams) 
 
 const listCloudJobs = `-- name: ListCloudJobs :many
 SELECT j.id::text AS id,j.account_id::text AS account_id,a.name,COALESCE(s.name,'')::text AS schedule_name,j.type_code,j.status,j.page,j.attempts,j.error_code,j.version,j.created_at,j.finished_at
-FROM cloud_sync_jobs j JOIN cloud_accounts a ON a.id=j.account_id LEFT JOIN cloud_sync_schedules s ON s.id=j.schedule_id WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) ORDER BY j.created_at DESC,j.id LIMIT 100
+FROM cloud_sync_jobs j JOIN cloud_accounts a ON a.id=j.account_id LEFT JOIN cloud_sync_schedules s ON s.id=j.schedule_id WHERE ($1::boolean OR a.department_id=ANY($2::uuid[])) AND ops_project_access($3::uuid,a.project_id) ORDER BY j.created_at DESC,j.id LIMIT 100
 `
 
 type ListCloudJobsParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
+	Actor       string   `json:"actor"`
 }
 
 type ListCloudJobsRow struct {
@@ -535,7 +537,7 @@ type ListCloudJobsRow struct {
 }
 
 func (q *Queries) ListCloudJobs(ctx context.Context, arg ListCloudJobsParams) ([]ListCloudJobsRow, error) {
-	rows, err := q.db.Query(ctx, listCloudJobs, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listCloudJobs, arg.AllScope, arg.Departments, arg.Actor)
 	if err != nil {
 		return nil, err
 	}

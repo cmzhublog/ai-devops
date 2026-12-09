@@ -11,6 +11,7 @@ import (
 )
 
 func (h *Handler) registerAssets(r *gin.RouterGroup) {
+	h.registerResourceAccess(r)
 	r.GET("/asset-types", h.assetTypes)
 	r.POST("/asset-types", h.publishAssetType)
 	r.POST("/asset-types/:id/versions", h.publishAssetType)
@@ -89,7 +90,12 @@ func (h *Handler) assetList(c *gin.Context) {
 		h.fail(c, apperror.ErrInvalid)
 		return
 	}
-	result, err := h.assets.Assets(c.Request.Context(), actor(c), cmdb.Filter{Page: page, PageSize: size, Search: c.Query("q"), TypeID: c.Query("type_id"), Deleted: deleted}, c.FullPath() == "/api/v1/assets/export")
+	delivery, err := strconv.ParseBool(c.DefaultQuery("delivery", "false"))
+	if err != nil {
+		h.fail(c, apperror.ErrInvalid)
+		return
+	}
+	result, err := h.assets.Assets(c.Request.Context(), actor(c), cmdb.Filter{ProjectID: c.Query("project_id"), DepartmentID: c.Query("department_id"), Environment: c.Query("environment"), Delivery: delivery, Page: page, PageSize: size, Search: c.Query("q"), TypeID: c.Query("type_id"), Deleted: deleted}, c.FullPath() == "/api/v1/assets/export")
 	if err != nil {
 		h.fail(c, err)
 		return

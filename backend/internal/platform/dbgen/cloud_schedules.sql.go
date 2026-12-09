@@ -246,12 +246,13 @@ const listCloudSchedules = `-- name: ListCloudSchedules :many
 SELECT s.id::text AS id,s.name,s.account_id::text AS account_id,a.name AS account_name,a.department_id::text AS department_id,s.type_code,s.cron_expression,s.timezone,s.enabled,s.actor_id::text AS actor_id,u.username AS actor_name,s.next_run_at,s.version,r.triggered_at AS last_triggered_at,COALESCE(r.result,'')::text AS last_result
 FROM cloud_sync_schedules s JOIN cloud_accounts a ON a.id=s.account_id JOIN users u ON u.id=s.actor_id
 LEFT JOIN LATERAL (SELECT triggered_at,result FROM cloud_schedule_runs WHERE schedule_id=s.id ORDER BY triggered_at DESC,id LIMIT 1) r ON true
-WHERE s.deleted_at IS NULL AND ($1::boolean OR a.department_id=ANY($2::uuid[])) ORDER BY s.created_at DESC,s.id LIMIT 500
+WHERE s.deleted_at IS NULL AND ($1::boolean OR a.department_id=ANY($2::uuid[])) AND ops_project_access($3::uuid,a.project_id) ORDER BY s.created_at DESC,s.id LIMIT 500
 `
 
 type ListCloudSchedulesParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
+	Actor       string   `json:"actor"`
 }
 
 type ListCloudSchedulesRow struct {
@@ -273,7 +274,7 @@ type ListCloudSchedulesRow struct {
 }
 
 func (q *Queries) ListCloudSchedules(ctx context.Context, arg ListCloudSchedulesParams) ([]ListCloudSchedulesRow, error) {
-	rows, err := q.db.Query(ctx, listCloudSchedules, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listCloudSchedules, arg.AllScope, arg.Departments, arg.Actor)
 	if err != nil {
 		return nil, err
 	}

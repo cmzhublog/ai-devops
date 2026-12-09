@@ -140,3 +140,16 @@ it('retries an uncertain result with identical immutable payload and key', async
     mocks.command.mock.calls[0]![2],
   )
 })
+
+it('shows preflight guidance when there is no matching form control', async () => {
+  mocks.command.mockRejectedValueOnce(
+    new ApiError('INVALID_INPUT', '校验失败', '', {
+      template: '请配置个人申请审批模板',
+    }),
+  )
+  await fill()
+  save()
+  await settle()
+  expect(root.textContent).toContain('请配置个人申请审批模板')
+  expect(root.querySelector('textarea')!.disabled).toBe(false)
+})

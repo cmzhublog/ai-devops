@@ -69,23 +69,38 @@ func (q *Queries) ClearAssetUniqueValues(ctx context.Context, assetID string) er
 const countAssets = `-- name: CountAssets :one
 SELECT count(*) FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id
 WHERE ($1::boolean OR a.department_id=ANY($2::uuid[]))
-AND ((a.deleted_at IS NOT NULL)=$3::boolean)
-AND ($4::text='' OR a.name ILIKE '%'||$4||'%' OR a.code ILIKE '%'||$4||'%')
-AND ($5::text='' OR v.type_id=NULLIF($5::text,'')::uuid)
+AND ops_asset_access($3::uuid,a.id)
+AND ($4::text='' OR a.department_id=NULLIF($4::text,'')::uuid)
+AND ($5::text='' OR a.environment=$5)
+AND (NOT $6::boolean OR (a.owner_id IS NULL AND (a.project_id IS NULL OR a.project_id=NULLIF($7::text,'')::uuid)))
+AND ($6::boolean OR $7::text='' OR a.project_id=NULLIF($7::text,'')::uuid)
+AND ((a.deleted_at IS NOT NULL)=$8::boolean)
+AND ($9::text='' OR a.name ILIKE '%'||$9||'%' OR a.code ILIKE '%'||$9||'%')
+AND ($10::text='' OR v.type_id=NULLIF($10::text,'')::uuid)
 `
 
 type CountAssetsParams struct {
-	AllScope    bool     `json:"all_scope"`
-	Departments []string `json:"departments"`
-	Deleted     bool     `json:"deleted"`
-	Search      string   `json:"search"`
-	TypeID      string   `json:"type_id"`
+	AllScope         bool     `json:"all_scope"`
+	Departments      []string `json:"departments"`
+	Actor            string   `json:"actor"`
+	FilterDepartment string   `json:"filter_department"`
+	Environment      string   `json:"environment"`
+	Delivery         bool     `json:"delivery"`
+	ProjectID        string   `json:"project_id"`
+	Deleted          bool     `json:"deleted"`
+	Search           string   `json:"search"`
+	TypeID           string   `json:"type_id"`
 }
 
 func (q *Queries) CountAssets(ctx context.Context, arg CountAssetsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countAssets,
 		arg.AllScope,
 		arg.Departments,
+		arg.Actor,
+		arg.FilterDepartment,
+		arg.Environment,
+		arg.Delivery,
+		arg.ProjectID,
 		arg.Deleted,
 		arg.Search,
 		arg.TypeID,
@@ -124,12 +139,12 @@ func (q *Queries) DeleteIPAddress(ctx context.Context, id string) error {
 
 const findAsset = `-- name: FindAsset :one
 SELECT a.id::text AS id,a.code,a.name,a.type_version_id::text AS type_version_id,t.code AS type_code,t.name AS type_name,
- a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
+ COALESCE(a.source_project_id::text,'')::text AS source_project_id,COALESCE(a.owner_id::text,'')::text AS owner_id,a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
  a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by,
  COALESCE(c.name,'')::text AS cloud_account_name,COALESCE(c.code,'')::text AS cloud_account_code
 FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id
 LEFT JOIN external_resource_identities e ON e.asset_id=a.id AND a.source='cloud'
-LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=a.project_id AND c.environment=a.environment WHERE a.id=$1::uuid
+LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=COALESCE(a.source_project_id,a.project_id) AND c.environment=a.environment WHERE a.id=$1::uuid
 `
 
 type FindAssetRow struct {
@@ -139,6 +154,8 @@ type FindAssetRow struct {
 	TypeVersionID    string             `json:"type_version_id"`
 	TypeCode         string             `json:"type_code"`
 	TypeName         string             `json:"type_name"`
+	SourceProjectID  string             `json:"source_project_id"`
+	OwnerID          string             `json:"owner_id"`
 	DepartmentID     string             `json:"department_id"`
 	ProjectID        string             `json:"project_id"`
 	Environment      string             `json:"environment"`
@@ -166,6 +183,8 @@ func (q *Queries) FindAsset(ctx context.Context, id string) (FindAssetRow, error
 		&i.TypeVersionID,
 		&i.TypeCode,
 		&i.TypeName,
+		&i.SourceProjectID,
+		&i.OwnerID,
 		&i.DepartmentID,
 		&i.ProjectID,
 		&i.Environment,
@@ -511,11 +530,12 @@ func (q *Queries) InsertRelationType(ctx context.Context, arg InsertRelationType
 const listAssetGroups = `-- name: ListAssetGroups :many
 SELECT g.id::text AS id,g.code,g.name,g.department_id::text AS department_id,g.version,
 COALESCE(array_agg(m.asset_id::text ORDER BY m.asset_id) FILTER(WHERE m.asset_id IS NOT NULL),'{}')::text[] AS member_ids
-FROM asset_groups g LEFT JOIN asset_group_members m ON m.group_id=g.id
-WHERE ($1::boolean OR g.department_id=ANY($2::uuid[])) GROUP BY g.id ORDER BY g.name
+FROM asset_groups g LEFT JOIN asset_group_members m ON m.group_id=g.id AND ops_asset_access($1::uuid,m.asset_id)
+WHERE ($2::boolean OR g.department_id=ANY($3::uuid[])) GROUP BY g.id HAVING count(m.asset_id)>0 OR ops_has_permission($1::uuid,'resource.access.manage',g.department_id) ORDER BY g.name
 `
 
 type ListAssetGroupsParams struct {
+	Actor       string   `json:"actor"`
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
 }
@@ -530,7 +550,7 @@ type ListAssetGroupsRow struct {
 }
 
 func (q *Queries) ListAssetGroups(ctx context.Context, arg ListAssetGroupsParams) ([]ListAssetGroupsRow, error) {
-	rows, err := q.db.Query(ctx, listAssetGroups, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listAssetGroups, arg.Actor, arg.AllScope, arg.Departments)
 	if err != nil {
 		return nil, err
 	}
@@ -560,13 +580,14 @@ const listAssetRelations = `-- name: ListAssetRelations :many
 SELECT r.id::text AS id,r.type_id::text AS type_id,t.name,r.source_id::text AS source_id,r.target_id::text AS target_id,s.name AS source_name,d.name AS target_name FROM asset_relations r
 JOIN asset_relation_types t ON t.id=r.type_id JOIN assets s ON s.id=r.source_id JOIN assets d ON d.id=r.target_id
 WHERE (r.source_id=$1::uuid OR r.target_id=$1::uuid)
-AND ($2::boolean OR (s.department_id=ANY($3::uuid[]) AND d.department_id=ANY($3::uuid[]))) ORDER BY r.id
+AND ($2::boolean OR (s.department_id=ANY($3::uuid[]) AND d.department_id=ANY($3::uuid[]))) AND ops_asset_access($4::uuid,s.id) AND ops_asset_access($4::uuid,d.id) ORDER BY r.id
 `
 
 type ListAssetRelationsParams struct {
 	ID          string   `json:"id"`
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
+	Actor       string   `json:"actor"`
 }
 
 type ListAssetRelationsRow struct {
@@ -580,7 +601,12 @@ type ListAssetRelationsRow struct {
 }
 
 func (q *Queries) ListAssetRelations(ctx context.Context, arg ListAssetRelationsParams) ([]ListAssetRelationsRow, error) {
-	rows, err := q.db.Query(ctx, listAssetRelations, arg.ID, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listAssetRelations,
+		arg.ID,
+		arg.AllScope,
+		arg.Departments,
+		arg.Actor,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -689,27 +715,37 @@ func (q *Queries) ListAssetTypes(ctx context.Context) ([]ListAssetTypesRow, erro
 
 const listAssets = `-- name: ListAssets :many
 SELECT a.id::text AS id,a.code,a.name,a.type_version_id::text AS type_version_id,t.code AS type_code,t.name AS type_name,
- a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
+ COALESCE(a.source_project_id::text,'')::text AS source_project_id,COALESCE(a.owner_id::text,'')::text AS owner_id,a.department_id::text AS department_id,COALESCE(a.project_id::text,'')::text AS project_id,a.environment,a.status,a.description,a.metadata,a.attributes,a.source,a.version,
  a.deleted_at,a.created_at,a.updated_at,a.updated_by::text AS updated_by,
  COALESCE(c.name,'')::text AS cloud_account_name,COALESCE(c.code,'')::text AS cloud_account_code
 FROM assets a JOIN asset_type_versions v ON v.id=a.type_version_id JOIN asset_types t ON t.id=v.type_id
 LEFT JOIN external_resource_identities e ON e.asset_id=a.id AND a.source='cloud'
-LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=a.project_id AND c.environment=a.environment
+LEFT JOIN cloud_accounts c ON c.id=e.account_id AND c.department_id=a.department_id AND c.project_id=COALESCE(a.source_project_id,a.project_id) AND c.environment=a.environment
 WHERE ($1::boolean OR a.department_id=ANY($2::uuid[]))
-AND ((a.deleted_at IS NOT NULL)=$3::boolean)
-AND ($4::text='' OR a.name ILIKE '%'||$4||'%' OR a.code ILIKE '%'||$4||'%')
-AND ($5::text='' OR t.id=NULLIF($5::text,'')::uuid)
-ORDER BY a.created_at DESC,a.id LIMIT $7 OFFSET $6
+AND ops_asset_access($3::uuid,a.id)
+AND ($4::text='' OR a.department_id=NULLIF($4::text,'')::uuid)
+AND ($5::text='' OR a.environment=$5)
+AND (NOT $6::boolean OR (a.owner_id IS NULL AND (a.project_id IS NULL OR a.project_id=NULLIF($7::text,'')::uuid)))
+AND ($6::boolean OR $7::text='' OR a.project_id=NULLIF($7::text,'')::uuid)
+AND ((a.deleted_at IS NOT NULL)=$8::boolean)
+AND ($9::text='' OR a.name ILIKE '%'||$9||'%' OR a.code ILIKE '%'||$9||'%')
+AND ($10::text='' OR t.id=NULLIF($10::text,'')::uuid)
+ORDER BY a.created_at DESC,a.id LIMIT $12 OFFSET $11
 `
 
 type ListAssetsParams struct {
-	AllScope    bool     `json:"all_scope"`
-	Departments []string `json:"departments"`
-	Deleted     bool     `json:"deleted"`
-	Search      string   `json:"search"`
-	TypeID      string   `json:"type_id"`
-	PageOffset  int32    `json:"page_offset"`
-	PageLimit   int32    `json:"page_limit"`
+	AllScope         bool     `json:"all_scope"`
+	Departments      []string `json:"departments"`
+	Actor            string   `json:"actor"`
+	FilterDepartment string   `json:"filter_department"`
+	Environment      string   `json:"environment"`
+	Delivery         bool     `json:"delivery"`
+	ProjectID        string   `json:"project_id"`
+	Deleted          bool     `json:"deleted"`
+	Search           string   `json:"search"`
+	TypeID           string   `json:"type_id"`
+	PageOffset       int32    `json:"page_offset"`
+	PageLimit        int32    `json:"page_limit"`
 }
 
 type ListAssetsRow struct {
@@ -719,6 +755,8 @@ type ListAssetsRow struct {
 	TypeVersionID    string             `json:"type_version_id"`
 	TypeCode         string             `json:"type_code"`
 	TypeName         string             `json:"type_name"`
+	SourceProjectID  string             `json:"source_project_id"`
+	OwnerID          string             `json:"owner_id"`
 	DepartmentID     string             `json:"department_id"`
 	ProjectID        string             `json:"project_id"`
 	Environment      string             `json:"environment"`
@@ -740,6 +778,11 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]ListA
 	rows, err := q.db.Query(ctx, listAssets,
 		arg.AllScope,
 		arg.Departments,
+		arg.Actor,
+		arg.FilterDepartment,
+		arg.Environment,
+		arg.Delivery,
+		arg.ProjectID,
 		arg.Deleted,
 		arg.Search,
 		arg.TypeID,
@@ -760,6 +803,8 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]ListA
 			&i.TypeVersionID,
 			&i.TypeCode,
 			&i.TypeName,
+			&i.SourceProjectID,
+			&i.OwnerID,
 			&i.DepartmentID,
 			&i.ProjectID,
 			&i.Environment,
@@ -788,12 +833,13 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]ListA
 
 const listIPAddresses = `-- name: ListIPAddresses :many
 SELECT id::text,network_space,host(address)::text AS address,department_id::text,COALESCE(asset_id::text,'')::text AS asset_id,purpose,version FROM ip_addresses
-WHERE ($1::boolean OR department_id=ANY($2::uuid[])) ORDER BY network_space,address LIMIT 500
+WHERE ($1::boolean OR department_id=ANY($2::uuid[])) AND ((asset_id IS NOT NULL AND ops_asset_access($3::uuid,asset_id)) OR (asset_id IS NULL AND ops_has_permission($3::uuid,'resource.access.manage',department_id))) ORDER BY network_space,address LIMIT 500
 `
 
 type ListIPAddressesParams struct {
 	AllScope    bool     `json:"all_scope"`
 	Departments []string `json:"departments"`
+	Actor       string   `json:"actor"`
 }
 
 type ListIPAddressesRow struct {
@@ -807,7 +853,7 @@ type ListIPAddressesRow struct {
 }
 
 func (q *Queries) ListIPAddresses(ctx context.Context, arg ListIPAddressesParams) ([]ListIPAddressesRow, error) {
-	rows, err := q.db.Query(ctx, listIPAddresses, arg.AllScope, arg.Departments)
+	rows, err := q.db.Query(ctx, listIPAddresses, arg.AllScope, arg.Departments, arg.Actor)
 	if err != nil {
 		return nil, err
 	}

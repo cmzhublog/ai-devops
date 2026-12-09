@@ -11,6 +11,12 @@ import {
 import { useRemoteList } from '../composables/useRemoteList'
 import { confirmDeletion } from '../components/deletion'
 import ProjectFormDialog from '../components/ProjectFormDialog.vue'
+import ResourceGrantDialog from '../components/ResourceGrantDialog.vue'
+const grantTarget = shallowRef<{
+  kind: 'projects' | 'assets'
+  id: string
+  name: string
+} | null>(null)
 const props = defineProps<{ capabilities: string[] }>()
 const can = (action: string) => props.capabilities.includes(`project.${action}`)
 const { items, pending, error, reload } = useRemoteList<Project>(
@@ -86,6 +92,17 @@ const columns = [
           }}</Tag
           ><Space v-if="column.key === 'actions'"
             ><Button
+              v-if="capabilities.includes('resource.access.manage')"
+              type="link"
+              @click="
+                grantTarget = {
+                  kind: 'projects',
+                  id: record.id,
+                  name: record.name,
+                }
+              "
+              >访问授权</Button
+            ><Button
               v-if="can('update')"
               type="link"
               @click="edit(record as Project)"
@@ -109,5 +126,6 @@ const columns = [
       @close="open = false"
       @saved="reload"
     />
+    <ResourceGrantDialog :target="grantTarget" @close="grantTarget = null" />
   </section>
 </template>

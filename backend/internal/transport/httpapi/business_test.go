@@ -129,6 +129,14 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 		t.Fatal("HTTP department user filter ignored", err)
 	}
 	project := field(call("POST", "/projects", map[string]any{"code": "http-project", "name": "HTTPS 项目", "department_id": user.DepartmentID, "owner_id": user.ID, "support_group_id": group, "environment": "development", "archived": false}, 201, ""), "id")
+	grant := field(call("POST", "/projects/"+project+"/grants", cmdb.GrantInput{UserID: user.ID}, 201, ""), "id")
+	grants := call("GET", "/projects/"+project+"/grants", nil, 200, "")
+	var grantRows []cmdb.ResourceGrant
+	if err := json.Unmarshal(grants["items"], &grantRows); err != nil || len(grantRows) != 1 || grantRows[0].SubjectName == "" {
+		t.Fatal("resource grant contract invalid", err)
+	}
+	call("POST", "/projects/"+project+"/grants", cmdb.GrantInput{UserID: user.ID, GroupID: group}, 400, "")
+	call("DELETE", "/projects/"+project+"/grants/"+grant, nil, 204, "")
 	cloudInput := cloudsync.AccountInput{Code: "http-cloud", Name: "HTTP 加密凭据", AccessKeyID: "TestAccessKeyID0001", AccessKeySecret: "TestSecret0000000001", DepartmentID: user.DepartmentID, ProjectID: project, Region: "cn-hangzhou", Environment: "development", Enabled: false}
 	cloudID := field(call("POST", "/cloud/accounts", cloudInput, 201, ""), "id")
 

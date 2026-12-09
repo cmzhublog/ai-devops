@@ -49,6 +49,7 @@ function edit(row: WorkflowRequest | null) {
 const columns = [
   { title: '申请单号', dataIndex: 'code' },
   { title: '标题', dataIndex: 'title' },
+  { title: '申请归属', key: 'application_scope' },
   { title: '环境', dataIndex: 'environment' },
   { title: '状态', key: 'status' },
   { title: '操作', key: 'actions' },
@@ -93,6 +94,9 @@ const columns = [
           onChange: (p: number) => (page = p),
         }"
         ><template #bodyCell="{ column, record }"
+          ><Tag v-if="column.key === 'application_scope'">{{
+            record.application_scope === 'personal' ? '个人申请' : '项目申请'
+          }}</Tag
           ><Tag v-if="column.key === 'status'">{{
             stateLabels[record.status] ?? record.status
           }}</Tag

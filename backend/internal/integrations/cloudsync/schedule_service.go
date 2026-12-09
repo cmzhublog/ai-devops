@@ -21,7 +21,7 @@ func (s *Service) Schedules(ctx context.Context, actor string) ([]Schedule, erro
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListCloudSchedules(ctx, dbgen.ListCloudSchedulesParams{AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListCloudSchedules(ctx, dbgen.ListCloudSchedulesParams{Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +63,9 @@ func (s *Service) SaveSchedule(ctx context.Context, actor, requestID, id string,
 			return err
 		}
 		if err := access.Require(scope, account.DepartmentID); err != nil {
+			return err
+		}
+		if err := access.Project(ctx, q, actor, account.ProjectID); err != nil {
 			return err
 		}
 		if !creating {
@@ -137,6 +140,13 @@ func (s *Service) DeleteSchedule(ctx context.Context, actor, requestID, id strin
 		if err := access.Require(scope, row.DepartmentID); err != nil {
 			return err
 		}
+		account, err := q.FindCloudAccount(ctx, row.AccountID)
+		if err != nil {
+			return err
+		}
+		if err := access.Project(ctx, q, actor, account.ProjectID); err != nil {
+			return err
+		}
 		if row.DeletedAt.Valid {
 			return apperror.ErrNotFound
 		}
@@ -159,6 +169,13 @@ func (s *Service) ScheduleRuns(ctx context.Context, actor, id string) ([]Schedul
 		return nil, access.Classify(err)
 	}
 	if err := access.Require(scope, row.DepartmentID); err != nil {
+		return nil, err
+	}
+	account, err := s.q.FindCloudAccount(ctx, row.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if err := access.Project(ctx, s.q, actor, account.ProjectID); err != nil {
 		return nil, err
 	}
 	rows, err := s.q.ListCloudScheduleRuns(ctx, id)

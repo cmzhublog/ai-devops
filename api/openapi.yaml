@@ -2494,6 +2494,38 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
+          },
+          {
+            "name": "delivery",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
           }
         ],
         "responses": {
@@ -2650,6 +2682,38 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
+          },
+          {
+            "name": "delivery",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "可选过滤条件，与服务端部门及对象授权取交集；delivery=true 只列当前项目或资源池中未分配给个人的资产。"
           }
         ],
         "responses": {
@@ -6128,6 +6192,385 @@
         },
         "summary": "检查审批配置的人员、权限范围和逐级职责分离"
       }
+    },
+    "/projects/{id}/grants": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listProjectsGrants",
+        "summary": "列出对象授权（需要 resource.access.manage 且部门范围匹配）",
+        "responses": {
+          "200": {
+            "description": "授权记录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ResourceGrant"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "grantProjects",
+        "summary": "授予对象访问权限",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceGrantInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/grants/{grant}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "grant",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "revokeProjectsGrant",
+        "summary": "撤销对象授权",
+        "responses": {
+          "204": {
+            "description": "已撤销"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/assets/{id}/grants": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listAssetsGrants",
+        "summary": "列出对象授权（需要 resource.access.manage 且部门范围匹配）",
+        "responses": {
+          "200": {
+            "description": "授权记录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ResourceGrant"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "grantAssets",
+        "summary": "授予对象访问权限",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceGrantInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/assets/{id}/grants/{grant}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "grant",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "revokeAssetsGrant",
+        "summary": "撤销对象授权",
+        "responses": {
+          "204": {
+            "description": "已撤销"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/assets/{id}/release-personal": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "releasePersonalAsset",
+        "summary": "收回个人资源到资源池（需 resource.access.manage 及部门范围）",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleasePersonalAssetInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "已收回，原个人及资产授权已撤销"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6898,6 +7341,10 @@
             "type": "string",
             "readOnly": true,
             "description": "关联云账号编码；只读，不包含 AK/SK 或凭据引用。"
+          },
+          "owner_id": {
+            "type": "string",
+            "description": "个人资源授权用户 ID；空值表示未分配给个人，只读字段。"
           }
         },
         "required": [
@@ -7477,6 +7924,15 @@
           },
           "version": {
             "type": "integer"
+          },
+          "application_scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "personal"
+            ],
+            "default": "project",
+            "description": "项目申请须指定已获授权项目；个人申请不关联项目，按申请人部门审批，验收后授权本人。"
           }
         },
         "required": [
@@ -7531,6 +7987,13 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "application_scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "personal"
+            ]
           }
         },
         "required": [
@@ -7610,12 +8073,30 @@
           },
           "version": {
             "type": "integer"
+          },
+          "application_scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "personal"
+            ],
+            "default": "project",
+            "description": "项目申请须指定已获授权项目；个人申请不关联项目，按申请人部门审批，验收后授权本人。"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development",
+              "testing",
+              "staging",
+              "production"
+            ],
+            "description": "个人申请必填；项目申请环境由项目确定。"
           }
         },
         "required": [
           "title",
           "kind",
-          "project_id",
           "form"
         ]
       },
@@ -7671,6 +8152,13 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "application_scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "personal"
+            ]
           }
         },
         "required": [
@@ -8558,6 +9046,71 @@
           "valid",
           "nodes",
           "warnings"
+        ]
+      },
+      "ResourceGrantInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "空值表示长期；否则为未来 RFC3339 时间。"
+          }
+        },
+        "description": "用户或用户组二选一；对象授权与既有部门范围、操作权限取交集。"
+      },
+      "ResourceGrant": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ResourceGrantInput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "asset_id": {
+                "type": "string"
+              },
+              "subject_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "project_id",
+              "asset_id"
+            ]
+          }
+        ]
+      },
+      "ReleasePersonalAssetInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "description": "收回原因，1–500 UTF-8 字节。"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
         ]
       }
     },

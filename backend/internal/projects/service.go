@@ -41,7 +41,7 @@ func (s *Service) List(ctx context.Context, actor string) ([]Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListProjects(ctx, dbgen.ListProjectsParams{AllScope: scope.All, Departments: scope.DepartmentIDs})
+	rows, err := s.q.ListProjects(ctx, dbgen.ListProjectsParams{Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs})
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +124,9 @@ func (s *Service) Save(ctx context.Context, actor, requestID, id string, input I
 		if creating {
 			return q.InsertProject(ctx, dbgen.InsertProjectParams{ID: id, Code: input.Code, Name: input.Name, DepartmentID: input.DepartmentID, OwnerID: input.OwnerID, SupportGroupID: input.SupportGroupID, Environment: input.Environment})
 		}
+		if err := access.Project(ctx, q, actor, id); err != nil {
+			return err
+		}
 		old, err := q.FindProject(ctx, id)
 		if err != nil {
 			return err
@@ -166,6 +169,9 @@ func (s *Service) Delete(ctx context.Context, actor, requestID, id string, versi
 		return apperror.ErrInvalid
 	}
 	return access.Write(ctx, s.pool, actor, requestID, "project.delete", id, func(q *dbgen.Queries, scope authorization.Scope) error {
+		if err := access.Project(ctx, q, actor, id); err != nil {
+			return err
+		}
 		old, err := q.FindProject(ctx, id)
 		if err != nil {
 			return err

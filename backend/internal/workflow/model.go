@@ -16,15 +16,16 @@ type Definition struct {
 	Nodes []Node `json:"nodes"`
 }
 type TemplateInput struct {
-	Code         string     `json:"code"`
-	Name         string     `json:"name"`
-	Kind         string     `json:"kind"`
-	DepartmentID string     `json:"department_id"`
-	ProjectID    string     `json:"project_id"`
-	Environment  string     `json:"environment"`
-	Priority     int32      `json:"priority"`
-	Definition   Definition `json:"definition"`
-	Version      int32      `json:"version"`
+	ApplicationScope string     `json:"application_scope"`
+	Code             string     `json:"code"`
+	Name             string     `json:"name"`
+	Kind             string     `json:"kind"`
+	DepartmentID     string     `json:"department_id"`
+	ProjectID        string     `json:"project_id"`
+	Environment      string     `json:"environment"`
+	Priority         int32      `json:"priority"`
+	Definition       Definition `json:"definition"`
+	Version          int32      `json:"version"`
 }
 type Template struct {
 	ID        string `json:"id"`
@@ -44,11 +45,13 @@ type Form struct {
 	RollbackPlan       string `json:"rollback_plan"`
 }
 type Draft struct {
-	Title     string `json:"title"`
-	Kind      string `json:"kind"`
-	ProjectID string `json:"project_id"`
-	Form      Form   `json:"form"`
-	Version   int32  `json:"version"`
+	ApplicationScope  string `json:"application_scope"`
+	TargetEnvironment string `json:"environment,omitempty"`
+	Title             string `json:"title"`
+	Kind              string `json:"kind"`
+	ProjectID         string `json:"project_id"`
+	Form              Form   `json:"form"`
+	Version           int32  `json:"version"`
 }
 type Request struct {
 	ID   string `json:"id"`
@@ -145,12 +148,13 @@ type Page struct {
 	PageSize int32     `json:"page_size"`
 }
 type instanceSnapshot struct {
-	Definition   Definition `json:"definition"`
-	Form         Form       `json:"form"`
-	Title        string     `json:"title"`
-	DepartmentID string     `json:"department_id"`
-	ProjectID    string     `json:"project_id"`
-	Environment  string     `json:"environment"`
+	ApplicationScope string     `json:"application_scope"`
+	Definition       Definition `json:"definition"`
+	Form             Form       `json:"form"`
+	Title            string     `json:"title"`
+	DepartmentID     string     `json:"department_id"`
+	ProjectID        string     `json:"project_id"`
+	Environment      string     `json:"environment"`
 }
 type Notification struct {
 	ID        string     `json:"id"`

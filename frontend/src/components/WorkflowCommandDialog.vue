@@ -116,7 +116,7 @@ async function submit() {
       key.value = crypto.randomUUID()
     }
     error.value = Object.keys(fieldErrors.value).length
-      ? '请补全或修改下方标红字段'
+      ? Object.values(fieldErrors.value).join('；')
       : cause instanceof Error
         ? cause.message
         : '操作失败'
@@ -160,18 +160,21 @@ async function submit() {
         ><UserSelect v-model:value="assignees" /></FormItem
       ><template v-if="operation === 'deliver'"
         ><FormItem
-          label="交付资产（必须归属申请部门、项目和环境）"
+          label="交付资产（申请部门、环境一致，未分配给个人）"
           required
           :validate-status="
             fieldErrors['manifest.asset_ids'] ? 'error' : undefined
           "
           :help="
             fieldErrors['manifest.asset_ids'] ||
-            '请选择 1–20 个资产；服务端会再次检查归属。'
+            '请选择 1–20 个资源池资产或当前项目资产；验收通过后设置归属。'
           "
           ><AssetSelect
             v-model:value="manifest.asset_ids"
             multiple
+            delivery
+            :project-id="detail?.request.project_id"
+            :environment="detail?.request.environment"
             :department-id="detail?.request.department_id" /></FormItem
         ><FormItem
           v-for="field in deliveryFields"

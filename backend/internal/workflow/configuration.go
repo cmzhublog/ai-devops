@@ -122,7 +122,30 @@ func (s *Service) ValidateConfiguration(ctx context.Context, actor string, input
 	return checkConfiguration(ctx, s.q, input, "")
 }
 func checkConfiguration(ctx context.Context, q *dbgen.Queries, input TemplateInput, applicant string) (ConfigurationReport, error) {
+	input.ApplicationScope = applicationScope(input.ApplicationScope)
 	report := ConfigurationReport{Valid: true, Nodes: []ConfigurationNode{}, Warnings: []string{}}
+	if !slices.Contains([]string{"project", "personal"}, input.ApplicationScope) {
+		return report, apperror.InvalidFields(map[string]string{"application_scope": "申请归属须为项目申请或个人申请"})
+	}
+	if input.ApplicationScope == "personal" {
+		if input.ProjectID != "" {
+			return report, apperror.InvalidFields(map[string]string{"project_id": "个人申请模板不能限定项目"})
+		}
+		for _, node := range input.Definition.Nodes {
+			if node.GroupID == "project_support" {
+				return report, apperror.InvalidFields(map[string]string{"definition": "个人申请模板须选择固定运维组"})
+			}
+		}
+		if applicant != "" {
+			read, err := access.Scope(ctx, q, applicant, "cmdb.asset.read")
+			if err != nil && !errors.Is(err, apperror.ErrForbidden) {
+				return report, err
+			}
+			if errors.Is(err, apperror.ErrForbidden) || !read.Contains(input.DepartmentID) {
+				return report, apperror.InvalidFields(map[string]string{"applicant": "个人申请人须具备申请部门内资产读取权限，以接收个人资源"})
+			}
+		}
+	}
 	if err := validateDefinition(input.Definition); err != nil {
 		return report, apperror.InvalidFields(map[string]string{"definition": "流程至少包含一个审批节点、一个执行节点和申请人验收；请检查节点名称、候选组和审批规则"})
 	}

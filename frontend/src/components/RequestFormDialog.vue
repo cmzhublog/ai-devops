@@ -12,7 +12,7 @@ import {
   Textarea,
   message,
 } from 'ant-design-vue'
-import { listProjects, type Project } from '../api/cmdb'
+import { environments, listProjects, type Project } from '../api/cmdb'
 import {
   requestKinds,
   saveRequest,
@@ -38,11 +38,19 @@ const emptyForm = () => ({
   rollback_plan: '',
 })
 const form = reactive<RequestDraft>({
+  application_scope: 'project',
+  environment: 'development',
   title: '',
   kind: 'resource',
   project_id: '',
   form: emptyForm(),
 })
+watch(
+  () => form.application_scope,
+  () => {
+    if (!props.record) form.project_id = ''
+  },
+)
 const selected = computed(() =>
   projects.value.find((p) => p.id === form.project_id),
 )
@@ -54,6 +62,8 @@ watch(
       form,
       props.record
         ? {
+            application_scope: props.record.application_scope ?? 'project',
+            environment: props.record.environment,
             title: props.record.title,
             kind: props.record.kind,
             project_id: props.record.project_id,
@@ -61,6 +71,8 @@ watch(
             version: props.record.version,
           }
         : {
+            application_scope: 'project',
+            environment: 'development',
             title: '',
             kind: 'resource',
             project_id: '',
@@ -113,12 +125,21 @@ async function save() {
         ><Input v-model:value="form.title" :maxlength="120"
       /></FormItem>
       <div class="form-grid">
-        <FormItem label="申请类型"
+        <FormItem label="申请归属" required
+          ><Select
+            v-model:value="form.application_scope"
+            :disabled="!!record"
+            :options="[
+              { value: 'project', label: '项目申请' },
+              { value: 'personal', label: '个人申请' },
+            ]" /></FormItem
+        ><FormItem label="业务类型"
           ><Select
             v-model:value="form.kind"
             :options="requestKinds"
             :disabled="!!record" /></FormItem
         ><FormItem
+          v-if="form.application_scope !== 'personal'"
           label="所属项目"
           name="project_id"
           :rules="[{ required: true }]"
@@ -135,6 +156,18 @@ async function save() {
             :disabled="!!record"
         /></FormItem>
       </div>
+      <FormItem
+        v-if="form.application_scope === 'personal'"
+        label="环境"
+        required
+        ><Select
+          v-model:value="form.environment"
+          :disabled="!!record"
+          :options="environments"
+      /></FormItem>
+      <p v-if="form.application_scope === 'personal'" class="muted">
+        按本人所属部门审批，不关联项目；验收通过后资源单独授权本人。审批模板须配置固定运维组。
+      </p>
       <p v-if="selected" class="muted">
         环境由项目确定：{{
           selected.environment

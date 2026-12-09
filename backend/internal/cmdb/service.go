@@ -116,7 +116,7 @@ func (s *Service) RetireType(ctx context.Context, actor, requestID, id string) e
 	})
 }
 func assetFromRow(r dbgen.FindAssetRow) Asset {
-	a := Asset{CloudAccountName: r.CloudAccountName, CloudAccountCode: r.CloudAccountCode, ID: r.ID, AssetInput: AssetInput{Code: r.Code, Name: r.Name, TypeVersionID: r.TypeVersionID, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Status: r.Status, Description: r.Description, Version: r.Version}, TypeCode: r.TypeCode, TypeName: r.TypeName, Source: r.Source, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, UpdatedBy: r.UpdatedBy}
+	a := Asset{OwnerID: r.OwnerID, CloudAccountName: r.CloudAccountName, CloudAccountCode: r.CloudAccountCode, ID: r.ID, AssetInput: AssetInput{Code: r.Code, Name: r.Name, TypeVersionID: r.TypeVersionID, DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Status: r.Status, Description: r.Description, Version: r.Version}, TypeCode: r.TypeCode, TypeName: r.TypeName, Source: r.Source, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, UpdatedBy: r.UpdatedBy}
 	// JSONB is written only from validated object values.
 	_ = json.Unmarshal(r.Metadata, &a.Metadata)
 	_ = json.Unmarshal(r.Attributes, &a.Attributes)
@@ -135,6 +135,9 @@ func assetFor(ctx context.Context, q *dbgen.Queries, scope authorization.Scope, 
 		return Asset{}, access.Classify(err)
 	}
 	if err := access.Require(scope, r.DepartmentID); err != nil {
+		return Asset{}, err
+	}
+	if err := access.Asset(ctx, q, scope.ActorID, id); err != nil {
 		return Asset{}, err
 	}
 	a := assetFromRow(r)
@@ -159,15 +162,15 @@ func (s *Service) Assets(ctx context.Context, actor string, filter Filter, expor
 	if err != nil {
 		return AssetPage{}, err
 	}
-	if filter.Page < 1 || filter.Page > 100000 || filter.PageSize < 1 || filter.PageSize > 100 || len(filter.Search) > 100 || (filter.TypeID != "" && !access.ID(filter.TypeID)) {
+	if (filter.ProjectID != "" && !access.ID(filter.ProjectID)) || (filter.DepartmentID != "" && !access.ID(filter.DepartmentID)) || (filter.Environment != "" && !EnvironmentValid(filter.Environment)) || filter.Page < 1 || filter.Page > 100000 || filter.PageSize < 1 || filter.PageSize > 100 || len(filter.Search) > 100 || (filter.TypeID != "" && !access.ID(filter.TypeID)) {
 		return AssetPage{}, apperror.ErrInvalid
 	}
-	params := dbgen.ListAssetsParams{AllScope: scope.All, Departments: scope.DepartmentIDs, Deleted: filter.Deleted, Search: filter.Search, TypeID: filter.TypeID, PageLimit: filter.PageSize, PageOffset: (filter.Page - 1) * filter.PageSize}
+	params := dbgen.ListAssetsParams{FilterDepartment: filter.DepartmentID, ProjectID: filter.ProjectID, Environment: filter.Environment, Delivery: filter.Delivery, Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs, Deleted: filter.Deleted, Search: filter.Search, TypeID: filter.TypeID, PageLimit: filter.PageSize, PageOffset: (filter.Page - 1) * filter.PageSize}
 	rows, err := s.q.ListAssets(ctx, params)
 	if err != nil {
 		return AssetPage{}, err
 	}
-	count, err := s.q.CountAssets(ctx, dbgen.CountAssetsParams{AllScope: scope.All, Departments: scope.DepartmentIDs, Deleted: filter.Deleted, Search: filter.Search, TypeID: filter.TypeID})
+	count, err := s.q.CountAssets(ctx, dbgen.CountAssetsParams{FilterDepartment: filter.DepartmentID, ProjectID: filter.ProjectID, Environment: filter.Environment, Delivery: filter.Delivery, Actor: actor, AllScope: scope.All, Departments: scope.DepartmentIDs, Deleted: filter.Deleted, Search: filter.Search, TypeID: filter.TypeID})
 	if err != nil {
 		return AssetPage{}, err
 	}
@@ -193,6 +196,9 @@ func validateAsset(ctx context.Context, q *dbgen.Queries, scope authorization.Sc
 		}
 		project, err := q.FindProject(ctx, input.ProjectID)
 		if err != nil {
+			return dbgen.FindAssetTypeVersionRow{}, err
+		}
+		if err := access.Project(ctx, q, scope.ActorID, input.ProjectID); err != nil {
 			return dbgen.FindAssetTypeVersionRow{}, err
 		}
 		if project.Archived || project.DepartmentID != input.DepartmentID || project.Environment != input.Environment {
@@ -264,6 +270,22 @@ func saveAsset(ctx context.Context, q *dbgen.Queries, scope authorization.Scope,
 		}
 		if err := access.Version(old.Version, input.Version); err != nil {
 			return err
+		}
+		if old.ProjectID != input.ProjectID {
+			manager, err := access.Scope(ctx, q, actor, "resource.access.manage")
+			if err != nil {
+				return err
+			}
+			if err := access.Require(manager, old.DepartmentID); err != nil {
+				return err
+			}
+			count, err := q.AssetDependencyCount(ctx, id)
+			if err != nil {
+				return err
+			}
+			if count > 0 {
+				return apperror.ErrProtected
+			}
 		}
 		if old.Code != input.Code {
 			return apperror.ErrInvalid
@@ -432,7 +454,11 @@ func (s *Service) ApplyCloud(ctx context.Context, tx pgx.Tx, actor, id, name, ty
 		if err != nil {
 			return "", err
 		}
-		if old.Source != "cloud" || old.TypeCode != typeCode || old.DepartmentID != department || old.ProjectID != project || old.Environment != environment {
+		stored, err := q.FindAsset(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if old.Source != "cloud" || old.TypeCode != typeCode || old.DepartmentID != department || (stored.SourceProjectID != project && old.ProjectID != project) || old.Environment != environment {
 			return "", apperror.ErrProtected
 		}
 		if err := access.Version(old.Version, expected); err != nil {
@@ -465,6 +491,11 @@ func (s *Service) ApplyCloud(ctx context.Context, tx pgx.Tx, actor, id, name, ty
 	}
 	if err := saveAsset(ctx, q, scope, actor, id, input, creating, "cloud"); err != nil {
 		return "", err
+	}
+	if creating {
+		if err := q.SetCloudSourceProject(ctx, dbgen.SetCloudSourceProjectParams{ID: id, Project: project}); err != nil {
+			return "", err
+		}
 	}
 	return id, nil
 }

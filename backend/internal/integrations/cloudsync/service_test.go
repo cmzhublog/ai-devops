@@ -211,6 +211,33 @@ func TestCloudPreviewFencingMergeAndMissingSafety(t *testing.T) {
 	if err != nil || updated.DeletedAt != nil || updated.Status != "registered" {
 		t.Fatal("cloud absence silently retired resource", err)
 	}
+	// Reconciliation preserves personal allocation and trusted cloud provenance.
+	if _, err := pool.Exec(ctx, "UPDATE assets SET project_id=NULL,owner_id=$1,version=version+1 WHERE id=$2", actor, asset.ID); err != nil {
+		t.Fatal(err)
+	}
+	personal, err := assets.Asset(ctx, actor, asset.ID)
+	if err != nil || personal.CloudAccountName != "更新后的云账号" {
+		t.Fatal("cloud source lost after allocation", err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = assets.ApplyCloud(ctx, tx, actor, asset.ID, personal.Name, "ecs", department, project, "development", map[string]any{"instance_id": "i-one"}, personal.Version)
+	if err != nil {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil {
+			t.Fatal(rollbackErr)
+		}
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	personal, err = assets.Asset(ctx, actor, asset.ID)
+	if err != nil || personal.OwnerID != actor || personal.ProjectID != "" || personal.CloudAccountName != "更新后的云账号" {
+		t.Fatal("cloud sync overwrote personal allocation", err)
+	}
+
 }
 
 func verifyStoredCredentials(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor, department, project string, withoutKey *Service) {

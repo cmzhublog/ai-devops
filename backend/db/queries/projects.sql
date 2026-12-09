@@ -1,6 +1,6 @@
 -- name: ListProjects :many
 SELECT id::text,code,name,department_id::text,owner_id::text,support_group_id::text,environment,version,archived FROM projects
-WHERE (sqlc.arg(all_scope)::boolean OR department_id=ANY(sqlc.arg(departments)::uuid[])) ORDER BY name,id LIMIT 500;
+WHERE (sqlc.arg(all_scope)::boolean OR department_id=ANY(sqlc.arg(departments)::uuid[])) AND ops_project_access(sqlc.arg(actor)::uuid,id) ORDER BY name,id LIMIT 500;
 -- name: FindProject :one
 SELECT id::text,code,name,department_id::text,owner_id::text,support_group_id::text,environment,version,archived FROM projects WHERE id=$1;
 -- name: InsertProject :exec
