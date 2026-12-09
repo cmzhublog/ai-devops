@@ -9,6 +9,7 @@ import (
 )
 
 func (h *Handler) registerWorkflow(r *gin.RouterGroup) {
+	r.POST("/workflow-templates/validate", h.validateWorkflowConfiguration)
 	r.GET("/workflow-templates", h.workflowTemplates)
 	r.POST("/workflow-templates", h.publishWorkflowTemplate)
 	r.POST("/workflow-templates/:id/versions", h.publishWorkflowTemplate)
@@ -98,4 +99,17 @@ func (h *Handler) notifications(c *gin.Context) {
 }
 func (h *Handler) readNotification(c *gin.Context) {
 	h.noContent(c, h.workflow.ReadNotification(c.Request.Context(), actor(c), c.Param("id")))
+}
+
+func (h *Handler) validateWorkflowConfiguration(c *gin.Context) {
+	var input workflow.TemplateInput
+	if !h.decode(c, &input) {
+		return
+	}
+	report, err := h.workflow.ValidateConfiguration(c.Request.Context(), actor(c), input)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(200, report)
 }

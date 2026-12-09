@@ -6070,6 +6070,64 @@
           }
         }
       }
+    },
+    "/workflow-templates/validate": {
+      "post": {
+        "operationId": "validateWorkflowConfiguration",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTemplateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "200": {
+            "description": "当前配置检查结果；不发布模板，不修改权限或流程。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowConfigurationReport"
+                }
+              }
+            }
+          }
+        },
+        "summary": "检查审批配置的人员、权限范围和逐级职责分离"
+      }
     }
   },
   "components": {
@@ -8431,6 +8489,74 @@
           "result",
           "job_id",
           "job_status"
+        ]
+      },
+      "WorkflowConfigurationNode": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "total_members": {
+            "type": "integer"
+          },
+          "qualified_members": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "group_name",
+          "total_members",
+          "qualified_members",
+          "issues",
+          "notes"
+        ]
+      },
+      "WorkflowConfigurationReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowConfigurationNode"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "valid",
+          "nodes",
+          "warnings"
         ]
       }
     },

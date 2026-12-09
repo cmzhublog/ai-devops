@@ -81,6 +81,7 @@ func TestPersistentWorkflowConcurrencyReturnReworkAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := Draft{Title: "申请数据库与服务器", Kind: "resource", ProjectID: project, Form: Form{Background: "业务需要", Quantity: 1, AcceptanceCriteria: "可用"}}
+	verifyConfigurationChecks(t, ctx, s, iam, admin, department.ID, session.User.DepartmentID, template, applicant, a, b)
 	request, err := s.SaveDraft(ctx, applicant, uuid.NewString(), "", draft)
 	if err != nil {
 		t.Fatal(err)
@@ -308,11 +309,43 @@ func TestPersistentWorkflowConcurrencyReturnReworkAndRecovery(t *testing.T) {
 	if _, err := iam.SaveGroup(ctx, admin, uuid.NewString(), approvers, identity.GroupInput{Code: "approvers", Name: "approvers", MemberIDs: []string{}, Version: 2}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetTemplateEnabled(ctx, admin, uuid.NewString(), templateID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTemplateEnabled(ctx, admin, uuid.NewString(), templateID, true); !errors.Is(err, apperror.ErrInvalid) {
+		t.Fatal("invalid template re-enabled", err)
+	}
+	if _, err := iam.SaveGroup(ctx, admin, uuid.NewString(), approvers, identity.GroupInput{Code: "approvers", Name: "approvers", MemberIDs: []string{a, b}, Version: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTemplateEnabled(ctx, admin, uuid.NewString(), templateID, true); err != nil {
+		t.Fatal(err)
+	}
+	// The submit check rejects a now-invalid configuration and preserves the draft.
+	if _, err := iam.SaveGroup(ctx, admin, uuid.NewString(), approvers, identity.GroupInput{Code: "approvers", Name: "approvers", MemberIDs: []string{}, Version: 4}); err != nil {
+		t.Fatal(err)
+	}
+	d = detail(blocked)
+	if _, err := s.Command(ctx, applicant, uuid.NewString(), blocked, "submit", Command{Version: d.Request.Version, Key: uuid.NewString()}); !errors.Is(err, apperror.ErrInvalid) {
+		t.Fatal("invalid submit was not rejected", err)
+	}
+	if detail(blocked).Request.Status != "DRAFT" {
+		t.Fatal("failed preflight changed draft")
+	}
+	if _, err := iam.SaveGroup(ctx, admin, uuid.NewString(), approvers, identity.GroupInput{Code: "approvers", Name: "approvers", MemberIDs: []string{a, b}, Version: 5}); err != nil {
+		t.Fatal(err)
+	}
 	perform(blocked, applicant, "submit", Command{})
+	// Later revocation still blocks activation rather than bypassing approval.
+	if _, err := iam.SaveGroup(ctx, admin, uuid.NewString(), leaders, identity.GroupInput{Code: "leaders", Name: "leaders", MemberIDs: []string{}, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	taskCommand(blocked, a, "decide", "approve", Manifest{})
+	taskCommand(blocked, b, "decide", "approve", Manifest{})
 	if len(detail(blocked).Blocked) != 1 {
 		t.Fatal("empty approval candidates did not block")
 	}
-	perform(blocked, admin, "reassign", Command{AssigneeID: a, Comment: "安排有效代理"})
+	perform(blocked, admin, "reassign", Command{AssigneeID: leader, Comment: "安排有效代理"})
 	if len(detail(blocked).Blocked) != 0 {
 		t.Fatal("blocked node recovery failed")
 	}
@@ -320,13 +353,13 @@ func TestPersistentWorkflowConcurrencyReturnReworkAndRecovery(t *testing.T) {
 	if _, err := pool.Exec(ctx, `ALTER TABLE audit_events ADD CONSTRAINT reject_decision CHECK(action<>'workflow.task.approve') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
-	task = currentTask(blocked, a)
+	task = currentTask(blocked, leader)
 	d = detail(blocked)
-	_, err = s.Command(ctx, a, uuid.NewString(), blocked, "decide", Command{Version: d.Request.Version, TaskID: task.ID, TaskVersion: task.Version, Decision: "approve", Comment: "同意", Key: uuid.NewString()})
+	_, err = s.Command(ctx, leader, uuid.NewString(), blocked, "decide", Command{Version: d.Request.Version, TaskID: task.ID, TaskVersion: task.Version, Decision: "approve", Comment: "同意", Key: uuid.NewString()})
 	if err == nil {
 		t.Fatal("decision persisted without audit")
 	}
-	if detail(blocked).Request.Version != d.Request.Version || currentTask(blocked, a).Version != task.Version {
+	if detail(blocked).Request.Version != d.Request.Version || currentTask(blocked, leader).Version != task.Version {
 		t.Fatal("decision escaped rollback")
 	}
 }

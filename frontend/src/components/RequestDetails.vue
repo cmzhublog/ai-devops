@@ -179,6 +179,7 @@ const columns = [
           <Alert
             type="warning"
             :message="`${blocked.name}：没有符合当前资格的处理人，流程已暂停。`"
+            description="请检查候选组成员、账号启用状态、节点与申请读取权限、部门范围及自审限制。修正后由流程管理员指定有效处理人恢复；修改模板不会自动改变当前实例。"
           /><Button
             v-if="
               can('workflow.manage') &&

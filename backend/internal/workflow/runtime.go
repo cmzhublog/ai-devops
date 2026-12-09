@@ -150,6 +150,13 @@ func (s *Service) submit(ctx context.Context, q *dbgen.Queries, actor string, r 
 	if err := validateDefinition(definition); err != nil {
 		return err
 	}
+	report, err := checkConfiguration(ctx, q, TemplateInput{DepartmentID: r.DepartmentID, ProjectID: r.ProjectID, Environment: r.Environment, Definition: definition}, r.ApplicantID)
+	if err != nil {
+		return err
+	}
+	if err := configurationError(report); err != nil {
+		return err
+	}
 	if r.Revision >= 50 {
 		return apperror.ErrProtected
 	}
@@ -185,24 +192,15 @@ func nodeAction(kind string) string {
 	return ""
 }
 func qualified(ctx context.Context, q *dbgen.Queries, r Request, node dbgen.FindActiveWorkflowNodeRow, user string, override bool) (bool, error) {
-	u, err := q.FindManagedUser(ctx, user)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+	exclude := r.ApplicantID
+	if node.Kind == "acceptance" {
+		exclude = ""
 	}
+	reason, err := candidateReason(ctx, q, user, nodeAction(node.Kind), r.DepartmentID, exclude)
 	if err != nil {
 		return false, err
 	}
-	if !u.Active {
-		return false, nil
-	}
-	scope, err := access.Scope(ctx, q, user, nodeAction(node.Kind))
-	if errors.Is(err, apperror.ErrForbidden) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if !scope.Contains(r.DepartmentID) {
+	if reason != "" {
 		return false, nil
 	}
 	if node.Kind == "acceptance" {

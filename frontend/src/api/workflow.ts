@@ -76,3 +76,15 @@ export const listNotifications = (signal?: AbortSignal) =>
   request<{ items: Notification[] }>('/notifications', { signal })
 export const readNotification = (id: string) =>
   request<void>(`/notifications/${id}/read`, { method: 'POST', body: '{}' })
+
+export type WorkflowConfigurationReport =
+  components['schemas']['WorkflowConfigurationReport']
+export const validateWorkflowConfiguration = (
+  input: WorkflowTemplateInput,
+  signal?: AbortSignal,
+) =>
+  request<WorkflowConfigurationReport>('/workflow-templates/validate', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+  })

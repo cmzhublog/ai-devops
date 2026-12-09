@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { inputHints } from '../validation/inputHints'
-import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue'
+import {
+  computed,
+  onMounted,
+  onScopeDispose,
+  reactive,
+  shallowRef,
+  watch,
+} from 'vue'
 import {
   Alert,
   Button,
@@ -17,6 +24,8 @@ import {
 } from 'ant-design-vue'
 import {
   listTemplates,
+  validateWorkflowConfiguration,
+  type WorkflowConfigurationReport,
   publishTemplate,
   enableTemplate,
   requestKinds,
@@ -67,6 +76,29 @@ const form = reactive<WorkflowTemplateInput>({
   priority: 100,
   definition: { nodes: defaultNodes() },
 })
+const checking = shallowRef(false),
+  configuration = shallowRef<WorkflowConfigurationReport | null>(null)
+watch(
+  form,
+  () => {
+    configuration.value = null
+  },
+  { deep: true },
+)
+async function checkConfiguration() {
+  checking.value = true
+  formError.value = ''
+  try {
+    configuration.value = await validateWorkflowConfiguration(
+      { ...form },
+      controller.signal,
+    )
+  } catch (cause) {
+    formError.value = cause instanceof Error ? cause.message : '配置检查失败'
+  } finally {
+    checking.value = false
+  }
+}
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 onMounted(async () => {
@@ -115,12 +147,21 @@ function edit(row: WorkflowTemplate | null) {
         },
   )
   formError.value = ''
+  configuration.value = null
   open.value = true
 }
 async function save() {
   saving.value = true
   formError.value = ''
   try {
+    configuration.value = await validateWorkflowConfiguration(
+      { ...form },
+      controller.signal,
+    )
+    if (!configuration.value.valid) {
+      formError.value = '配置未通过，请按下方检查结果修正后发布'
+      return
+    }
     await publishTemplate(editing.value?.id, form)
     message.success('模板版本已发布，仅影响之后提交的新实例')
     open.value = false
@@ -169,6 +210,12 @@ const columns = [
       </div>
       <Button v-if="can" type="primary" @click="edit(null)">新增模板</Button>
     </div>
+    <Alert
+      type="info"
+      class="form-alert"
+      message="配置顺序：用户组成员 → 角色权限 → 授权范围 → 审批模板"
+      description="审批组成员须有审批任务与读取申请权限，运维组成员须有执行交付、读取申请与交付资产读取权限，授权范围须覆盖负责部门；申请人还需验收权限。组名或角色名相同不会自动关联。发布前可检查配置，已提交申请不会随模板修改自动恢复。"
+    />
     <Alert v-if="error" :message="error" type="error" />
     <div class="surface table-surface">
       <div class="table-toolbar">
@@ -205,10 +252,11 @@ const columns = [
       :width="850"
       :footer="null"
       :mask-closable="false"
-      :closable="!saving"
+      :closable="!saving && !checking"
       @cancel="open = false"
       ><Alert v-if="formError" :message="formError" type="error" /><Form
         :model="form"
+        :disabled="saving || checking"
         layout="vertical"
         @finish="save"
         ><div class="form-grid">
@@ -295,7 +343,9 @@ const columns = [
           <div class="form-grid">
             <FormItem label="节点名称"
               ><Input v-model:value="step.name" :maxlength="120" /></FormItem
-            ><FormItem label="候选组 / 选人策略"
+            ><FormItem
+              label="候选组 / 选人策略"
+              extra="用户组只决定候选名单，不自动授予角色。成员须启用，具备节点操作和申请读取权限，范围覆盖负责部门；组名不代表资格。"
               ><Select
                 v-if="step.kind !== 'acceptance'"
                 v-model:value="step.group_id"
@@ -308,7 +358,10 @@ const columns = [
                         },
                       ]
                     : []),
-                  ...groups.map((g) => ({ value: g.id, label: g.name })),
+                  ...groups.map((g) => ({
+                    value: g.id,
+                    label: `${g.name}（${g.member_ids.length} 人）`,
+                  })),
                 ]" /><Input v-else value="申请人验收" disabled /></FormItem
             ><FormItem v-if="step.kind === 'approval'" label="审批规则"
               ><Select
@@ -334,12 +387,62 @@ const columns = [
           >添加审批节点</Button
         >
         <p class="muted">
-          禁止自审及同一人连续独立审批；无有效处理人时暂停。每个候选组最多 100
-          人，超时仅提醒。运维执行与申请人验收保持分离，模板不得跳过审批。
+          发布、启用和提交前均校验处理人；禁止自审及逐级重复独立审批。运行中人员失效仍会暂停，不会自动跳过。每个候选组最多
+          100 人，超时仅提醒。运维执行与申请人验收保持分离，模板不得跳过审批。
         </p>
+        <section
+          v-if="configuration"
+          class="workflow-step"
+          aria-label="配置检查结果"
+        >
+          <Alert
+            :type="configuration.valid ? 'success' : 'error'"
+            :message="
+              configuration.valid
+                ? '当前配置检查通过；人员或授权变动后仍会在提交和执行时重新校验。'
+                : '配置检查未通过，不能发布。'
+            "
+            class="form-alert"
+          />
+          <p
+            v-for="warning in configuration.warnings"
+            :key="warning"
+            class="muted"
+          >
+            {{ warning }}
+          </p>
+          <section
+            v-for="checked in configuration.nodes"
+            :key="checked.index"
+            class="workflow-step"
+          >
+            <strong>{{ checked.index + 1 }} · {{ checked.name }}</strong>
+            <p>
+              {{ checked.group_name || '未选择有效候选组' }} · 成员
+              {{ checked.total_members }} 人 · 当前合格
+              {{ checked.qualified_members }} 人
+            </p>
+            <p v-for="issue in checked.issues" :key="issue" class="field-error">
+              {{ issue }}
+            </p>
+            <p v-for="note in checked.notes" :key="note" class="muted">
+              {{ note }}
+            </p>
+          </section>
+        </section>
         <div class="form-actions">
-          <Button :disabled="saving" @click="open = false">取消</Button
-          ><Button type="primary" html-type="submit" :loading="saving"
+          <Button :disabled="saving || checking" @click="open = false"
+            >取消</Button
+          ><Button
+            :loading="checking"
+            :disabled="saving"
+            @click="checkConfiguration"
+            >检查配置</Button
+          ><Button
+            type="primary"
+            html-type="submit"
+            :loading="saving"
+            :disabled="checking"
             >发布模板</Button
           >
         </div></Form

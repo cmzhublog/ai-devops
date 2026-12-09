@@ -85,26 +85,12 @@ func (s *Service) PublishTemplate(ctx context.Context, actor, requestID, id stri
 		return "", err
 	}
 	err = access.Write(ctx, s.pool, actor, requestID, "workflow.template.manage", id, func(q *dbgen.Queries, _ authorization.Scope) error {
-		if input.DepartmentID != "" {
-			if _, err := q.FindManagedDepartment(ctx, input.DepartmentID); err != nil {
-				return err
-			}
+		report, err := checkConfiguration(ctx, q, input, "")
+		if err != nil {
+			return err
 		}
-		if input.ProjectID != "" {
-			project, err := q.FindProject(ctx, input.ProjectID)
-			if err != nil {
-				return err
-			}
-			if project.Archived || (input.DepartmentID != "" && project.DepartmentID != input.DepartmentID) || (input.Environment != "*" && project.Environment != input.Environment) {
-				return apperror.ErrInvalid
-			}
-		}
-		for _, node := range input.Definition.Nodes {
-			if access.ID(node.GroupID) {
-				if _, err := q.FindGroup(ctx, node.GroupID); err != nil {
-					return err
-				}
-			}
+		if err := configurationError(report); err != nil {
+			return err
 		}
 		version := int32(1)
 		if creating {
@@ -150,6 +136,19 @@ func (s *Service) SetTemplateEnabled(ctx context.Context, actor, requestID, id s
 		}
 		for _, row := range rows {
 			if row.ID == id {
+				if enabled {
+					definition, err := decode[Definition](row.Definition)
+					if err != nil {
+						return err
+					}
+					report, err := checkConfiguration(ctx, q, TemplateInput{DepartmentID: row.DepartmentID, ProjectID: row.ProjectID, Environment: row.Environment, Definition: definition}, "")
+					if err != nil {
+						return err
+					}
+					if err := configurationError(report); err != nil {
+						return err
+					}
+				}
 				return q.SetWorkflowTemplateEnabled(ctx, dbgen.SetWorkflowTemplateEnabledParams{ID: id, Enabled: enabled})
 			}
 		}

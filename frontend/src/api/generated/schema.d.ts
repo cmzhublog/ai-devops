@@ -1023,6 +1023,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workflow-templates/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 检查审批配置的人员、权限范围和逐级职责分离 */
+        post: operations["validateWorkflowConfiguration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1680,6 +1697,20 @@ export interface components {
             result: "ENQUEUED" | "SKIPPED_BUSY" | "SKIPPED_ACCOUNT" | "SKIPPED_SCOPE" | "INVALID_SCHEDULE";
             job_id: string;
             job_status: string;
+        };
+        WorkflowConfigurationNode: {
+            index: number;
+            name: string;
+            group_name: string;
+            total_members: number;
+            qualified_members: number;
+            issues: string[];
+            notes: string[];
+        };
+        WorkflowConfigurationReport: {
+            valid: boolean;
+            nodes: components["schemas"]["WorkflowConfigurationNode"][];
+            warnings: string[];
         };
     };
     responses: {
@@ -4660,6 +4691,38 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["CloudScheduleRun"][];
                     };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    validateWorkflowConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description 当前配置检查结果；不发布模板，不修改权限或流程。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowConfigurationReport"];
                 };
             };
             400: components["responses"]["BadRequest"];

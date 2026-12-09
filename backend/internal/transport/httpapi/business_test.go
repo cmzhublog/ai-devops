@@ -183,14 +183,28 @@ func TestBusinessHTTPSContracts(t *testing.T) {
 	call("DELETE", "/assets/"+asset, map[string]any{"reason": "回收站验证", "version": 2}, 204, "2")
 	call("POST", "/assets/"+asset+"/restore", map[string]any{"reason": "恢复验证", "version": 3}, 204, "")
 	template := workflow.TemplateInput{Code: "http-template", Name: "HTTPS 流程", Kind: "resource", DepartmentID: user.DepartmentID, ProjectID: project, Environment: "development", Priority: 1, Definition: workflow.Definition{Nodes: []workflow.Node{{Name: "审批", Kind: "approval", Mode: "all", GroupID: group, TimeoutHours: 24}, {Name: "执行", Kind: "execution", Mode: "any", GroupID: "project_support", TimeoutHours: 24}, {Name: "验收", Kind: "acceptance", Mode: "any", GroupID: "applicant", TimeoutHours: 24}}}}
+	reportResponse := call("POST", "/workflow-templates/validate", template, 200, "")
+	var configValid bool
+	if err := json.Unmarshal(reportResponse["valid"], &configValid); err != nil || configValid {
+		t.Fatal("empty group incorrectly passed configuration check", err)
+	}
+	call("POST", "/workflow-templates", template, 400, "")
+	reviewer := field(call("POST", "/users", identity.CreateUserInput{Username: "http-approver", DisplayName: "审批测试", DepartmentID: user.DepartmentID, Password: password}, 201, ""), "id")
+	roleID := field(call("POST", "/roles", identity.RoleInput{Code: "http-approver", Name: "审批测试", Permissions: []string{"workflow.task.approve", "request.fulfillment.execute", "request.read", "cmdb.asset.read"}}, 201, ""), "id")
+	call("POST", "/role-bindings", identity.BindingInput{RoleID: roleID, SubjectType: "user", SubjectID: reviewer, ScopeKind: "department", DepartmentID: user.DepartmentID}, 201, "")
+	call("PUT", "/groups/"+group, identity.GroupInput{Code: "http-ops", Name: "运维支持", MemberIDs: []string{reviewer}, Version: 1}, 200, "")
 	call("POST", "/workflow-templates", template, 201, "")
+	call("PUT", "/groups/"+group, identity.GroupInput{Code: "http-ops", Name: "运维支持", MemberIDs: []string{}, Version: 2}, 200, "")
 	request := field(call("POST", "/requests", workflow.Draft{Title: "HTTPS 申请", Kind: "resource", ProjectID: project, Form: workflow.Form{Background: "业务验证", Quantity: 1, AcceptanceCriteria: "可运行"}}, 201, ""), "id")
 	submit := workflow.Command{Version: 1, Key: uuid.NewString()}
+	call("POST", "/requests/"+request+"/commands/submit", submit, 400, "")
+	call("PUT", "/groups/"+group, identity.GroupInput{Code: "http-ops", Name: "运维支持", MemberIDs: []string{reviewer}, Version: 3}, 200, "")
+	submit.Key = uuid.NewString()
 	call("POST", "/requests/"+request+"/commands/submit", submit, 200, "")
 	detail := call("GET", "/requests/"+request, nil, 200, "")
 	var blocked []workflow.BlockedNode
-	if err := json.Unmarshal(detail["blocked_nodes"], &blocked); err != nil || len(blocked) != 1 {
-		t.Fatal("empty candidate node must block", err)
+	if err := json.Unmarshal(detail["blocked_nodes"], &blocked); err != nil || len(blocked) != 0 {
+		t.Fatal("fixed configuration should not create a blocked node", err)
 	}
 	cancel := workflow.Command{Version: 2, Key: uuid.NewString(), Comment: "契约验证结束"}
 	call("POST", "/requests/"+request+"/commands/cancel", cancel, 200, "")
