@@ -28,8 +28,11 @@ func notify(ctx context.Context, q *dbgen.Queries, user, object, kind, message s
 }
 func (s *Service) Command(ctx context.Context, actor, requestID, id, operation string, input Command) (CommandResult, error) {
 	action, ok := actions[operation]
-	if !ok || !access.ID(id) || !access.ID(input.Key) || input.Version < 1 || len(input.Comment) > 3000 || !validCommandShape(operation, input) {
+	if !ok || !access.ID(id) || !access.ID(input.Key) || input.Version < 1 || !validCommandShape(operation, input) {
 		return CommandResult{}, apperror.ErrInvalid
+	}
+	if len(input.Comment) > 3000 {
+		return CommandResult{}, apperror.InvalidFields(map[string]string{"comment": "意见 / 操作原因不能超过 3000 UTF-8 字节"})
 	}
 	body, err := json.Marshal(struct {
 		Operation string
@@ -464,25 +467,14 @@ func deliver(ctx context.Context, q *dbgen.Queries, actor string, r Request, nod
 		return apperror.ErrConflict
 	}
 	m := input.Manifest
-	if len(m.AssetIDs) < 1 || len(m.AssetIDs) > 20 {
-		return apperror.ErrInvalid
-	}
-	for _, text := range []string{m.Summary, m.Runbook, m.Monitoring, m.Backup, m.Responsibility} {
-		if strings.TrimSpace(text) == "" || len(text) > 3000 {
-			return apperror.ErrInvalid
-		}
-	}
-	if len(m.KnownIssues) > 3000 {
-		return apperror.ErrInvalid
+	if err := validateManifest(m); err != nil {
+		return err
 	}
 	scope, err := access.Scope(ctx, q, actor, "cmdb.asset.read")
 	if err != nil {
 		return err
 	}
 	for _, id := range m.AssetIDs {
-		if !access.ID(id) {
-			return apperror.ErrInvalid
-		}
 		asset, err := q.FindAsset(ctx, id)
 		if err != nil {
 			return err
@@ -491,7 +483,7 @@ func deliver(ctx context.Context, q *dbgen.Queries, actor string, r Request, nod
 			return apperror.ErrForbidden
 		}
 		if asset.DeletedAt.Valid || asset.DepartmentID != r.DepartmentID || asset.ProjectID != r.ProjectID || asset.Environment != r.Environment {
-			return apperror.ErrInvalid
+			return apperror.InvalidFields(map[string]string{"manifest.asset_ids": "交付资产必须为未删除且归属申请部门、项目和环境的资产"})
 		}
 		if err := q.LinkRequestAsset(ctx, dbgen.LinkRequestAssetParams{RequestID: r.ID, AssetID: id}); err != nil {
 			return err

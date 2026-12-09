@@ -213,8 +213,29 @@ func TestPersistentWorkflowConcurrencyReturnReworkAndRecovery(t *testing.T) {
 		t.Fatal("approval did not create fulfillment")
 	}
 	taskCommand(request, operator, "claim", "", Manifest{})
+	// A rejected manifest must not advance the task or consume the command key.
+	beforeDelivery := detail(request)
+	deliveryTask := currentTask(request, operator)
+	invalidDelivery := Command{Version: beforeDelivery.Request.Version, TaskID: deliveryTask.ID, TaskVersion: deliveryTask.Version, Key: uuid.NewString(), Manifest: Manifest{AssetIDs: []string{asset}}}
+	_, invalidErr := s.Command(ctx, operator, uuid.NewString(), request, "deliver", invalidDelivery)
+	var validation *apperror.ValidationError
+	if !errors.As(invalidErr, &validation) || len(validation.Fields) != 5 {
+		t.Fatal("missing field-level delivery validation", invalidErr)
+	}
+	afterDelivery := detail(request)
+	if afterDelivery.Request.Version != beforeDelivery.Request.Version || len(afterDelivery.Deliveries) != len(beforeDelivery.Deliveries) || len(afterDelivery.Events) != len(beforeDelivery.Events) || currentTask(request, operator).State != "CLAIMED" {
+		t.Fatal("invalid delivery mutated request or task")
+	}
 	manifest := Manifest{AssetIDs: []string{asset}, Summary: "资源已登记", Runbook: "runbook-ref", Monitoring: "monitor-ref", Backup: "backup-ref", Responsibility: "开发使用、运维维护"}
-	taskCommand(request, operator, "deliver", "", manifest)
+	invalidDelivery.Manifest = manifest
+	result, err := s.Command(ctx, operator, uuid.NewString(), request, "deliver", invalidDelivery)
+	if err != nil || result.Replayed {
+		t.Fatal("invalid delivery consumed the key", err)
+	}
+	replayedDelivery, err := s.Command(ctx, operator, uuid.NewString(), request, "deliver", invalidDelivery)
+	if err != nil || !replayedDelivery.Replayed || replayedDelivery.Version != result.Version {
+		t.Fatal("delivery replay failed", err)
+	}
 	if err := assets.SetDeleted(ctx, admin, uuid.NewString(), asset, "误删除", 1, true); !errors.Is(err, apperror.ErrProtected) {
 		t.Fatal("active delivery asset deletion was not blocked", err)
 	}

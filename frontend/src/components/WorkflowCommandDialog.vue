@@ -16,6 +16,8 @@ import {
   type WorkflowCommand,
   type DeliveryManifest,
 } from '../api/workflow'
+import { ApiError } from '../api/client'
+import { deliveryFields, deliveryManifestErrors } from './deliveryManifest'
 import UserSelect from './UserSelect.vue'
 import AssetSelect from './assets/AssetSelect.vue'
 const props = defineProps<{
@@ -31,6 +33,7 @@ const comment = shallowRef(''),
   error = shallowRef(''),
   saving = shallowRef(false),
   submitted = shallowRef<WorkflowCommand | null>(null)
+const fieldErrors = shallowRef<Record<string, string>>({})
 const manifest = reactive<DeliveryManifest>({
   asset_ids: [],
   summary: '',
@@ -59,6 +62,7 @@ watch(
     assignees.value = []
     key.value = crypto.randomUUID()
     error.value = ''
+    fieldErrors.value = {}
     submitted.value = null
     Object.assign(manifest, {
       asset_ids: [],
@@ -73,6 +77,16 @@ watch(
 )
 async function submit() {
   if (!props.detail || saving.value) return
+  if (!submitted.value) {
+    fieldErrors.value =
+      props.operation === 'deliver' ? deliveryManifestErrors(manifest) : {}
+    if (new TextEncoder().encode(comment.value).length > 3000)
+      fieldErrors.value.comment = '意见 / 操作原因不能超过 3000 UTF-8 字节'
+    if (Object.keys(fieldErrors.value).length) {
+      error.value = '请补全或修改下方标红字段'
+      return
+    }
+  }
   saving.value = true
   error.value = ''
   try {
@@ -92,7 +106,20 @@ async function submit() {
     emit('saved')
     emit('close')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '操作失败'
+    if (
+      cause instanceof ApiError &&
+      cause.code === 'INVALID_INPUT' &&
+      Object.keys(cause.fieldErrors).length
+    ) {
+      fieldErrors.value = { ...cause.fieldErrors }
+      submitted.value = null
+      key.value = crypto.randomUUID()
+    }
+    error.value = Object.keys(fieldErrors.value).length
+      ? '请补全或修改下方标红字段'
+      : cause instanceof Error
+        ? cause.message
+        : '操作失败'
   } finally {
     saving.value = false
   }
@@ -132,39 +159,43 @@ async function submit() {
         label="新处理人（须有当前节点权限且满足职责分离）"
         ><UserSelect v-model:value="assignees" /></FormItem
       ><template v-if="operation === 'deliver'"
-        ><FormItem label="交付资产（必须归属当前项目）"
+        ><FormItem
+          label="交付资产（必须归属申请部门、项目和环境）"
+          required
+          :validate-status="
+            fieldErrors['manifest.asset_ids'] ? 'error' : undefined
+          "
+          :help="
+            fieldErrors['manifest.asset_ids'] ||
+            '请选择 1–20 个资产；服务端会再次检查归属。'
+          "
           ><AssetSelect
             v-model:value="manifest.asset_ids"
             multiple
             :department-id="detail?.request.department_id" /></FormItem
-        ><FormItem label="配置与交付摘要"
+        ><FormItem
+          v-for="field in deliveryFields"
+          :key="field.key"
+          :label="field.label"
+          :required="field.required"
+          :validate-status="
+            fieldErrors['manifest.' + field.key] ? 'error' : undefined
+          "
+          :help="fieldErrors['manifest.' + field.key] || field.hint"
           ><Textarea
-            v-model:value="manifest.summary"
+            v-model:value="manifest[field.key]"
             :rows="3"
-            :maxlength="3000" /></FormItem
-        ><FormItem label="Runbook 引用"
-          ><Textarea
-            v-model:value="manifest.runbook"
-            :maxlength="3000" /></FormItem
-        ><FormItem label="监控说明"
-          ><Textarea
-            v-model:value="manifest.monitoring"
-            :maxlength="3000" /></FormItem
-        ><FormItem label="备份说明"
-          ><Textarea
-            v-model:value="manifest.backup"
-            :maxlength="3000" /></FormItem
-        ><FormItem label="使用与维护责任"
-          ><Textarea
-            v-model:value="manifest.responsibility"
-            :maxlength="3000" /></FormItem
-        ><FormItem label="已知问题"
-          ><Textarea v-model:value="manifest.known_issues" :maxlength="3000"
+            :maxlength="3000"
+            :placeholder="field.hint"
         /></FormItem>
         <p class="muted">
-          只填写配置摘要和受控引用，不填写账号密码、AccessKey 或私钥。
+          每项文本最多 3000 UTF-8 字节（中文通常占 3
+          字节），已知问题选填。只填写配置摘要和受控引用，不填写账号密码、AccessKey
+          或私钥。
         </p></template
       ><FormItem
+        :validate-status="fieldErrors.comment ? 'error' : undefined"
+        :help="fieldErrors.comment"
         :label="
           operation === 'confirm-termination'
             ? '补偿与资源处置记录'

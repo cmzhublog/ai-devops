@@ -1505,6 +1505,7 @@ export interface components {
             instance_id: string;
             revision: number;
         };
+        /** @description deliver 操作须选择 1–20 个未删除且与申请部门、项目、环境一致的资产；summary/runbook/monitoring/backup/responsibility 不得为空白。文本按 UTF-8 字节计量，每项最多 3000 字节；known_issues 可为空。其他操作可携带空清单。输入错误通过 field_errors 返回 manifest.* 字段。 */
         DeliveryManifest: {
             asset_ids: string[];
             summary: string;
