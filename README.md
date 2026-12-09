@@ -48,6 +48,7 @@ go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
 - [开发规范与技能选型](docs/development-standards.md)
 - [实现状态](docs/implementation-status.md)
 - [部署说明](docs/deployment.md)
+- [服务器 Agent 与远程更新设计（规划）](docs/agent-architecture.md)
 
 目标仓库：[cmzhublog/ai-devops](https://github.com/cmzhublog/ai-devops)。
 
